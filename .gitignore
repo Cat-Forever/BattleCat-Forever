@@ -1,0 +1,23 @@
+# Local builds, reference files and tool caches
+/dist/
+/work/
+/Preview.png
+*.zip
+*.bak
+*.old
+*.tmp
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Do not ship player data
+WTF/
+SavedVariables/
+Screenshots/

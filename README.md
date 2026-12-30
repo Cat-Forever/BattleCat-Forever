@@ -1,0 +1,74 @@
+<img src="BattleCat.png" alt="抱着剑的银渐层猫" width="104" align="right" />
+
+# BattleCat
+
+《魔兽世界：无限》的手柄选敌插件。锁定一个敌人后，转动镜头就能预选另一个。**金色实心倒三角**标出当前锁定的敌人，**蓝色空心倒三角**标出候选敌人。
+
+**v1.1.2** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
+
+![BattleCat 姓名板标记动效示意](Preview.gif)
+
+## 安装与更新
+
+BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件。
+
+1. 退出游戏，下载并解压 [main 分支 ZIP](https://github.com/Cat-Forever/BattleCat-Forever/archive/refs/heads/main.zip)。
+2. 只把里面的 **`BattleCat` 文件夹**复制到 `_forever_/Interface/AddOns/`，不要复制外层 `BattleCat-Forever-main`。确认安装路径为 `_forever_/Interface/AddOns/BattleCat/BattleCat.toc`。
+3. 启动游戏并启用 BattleCat。切换到原生手柄界面，开启敌方姓名板，输入 `/bcat` 或 `/battlecat` 打开设置。
+
+更新时替换 `AddOns/BattleCat` 即可，不需要删除 `WTF` 中的设置。
+
+## 使用
+
+锁定一只敌人后，将准星移向另一只。默认情况下蓝色标记跟随游戏原生的 `softenemy`，不改变你的按键或施法。两个目标重合时只显示金色标记。目标死亡、离开姓名板范围或姓名板不可访问时不显示标记。
+
+面板可预览标记，分别开关独立软目标、候选提示、锁定提示、动画和敌对施法，也可调整大小和高度。设置按账号保存。键鼠界面保留锁定提示，不修改该界面的软目标。
+
+## 软目标施法（仅敌对技能，默认关闭）
+
+在游戏原生手柄界面输入 `/bcat`，打开「独立软目标」，再勾选「软目标施法（仅敌对技能）」。如在战斗中切换，原有状态会一直保持到脱战，输入 `/bcat status` 可查看当前实际状态。设置保存在 BattleCatSettings 中，恢复默认也会关闭施法功能。
+
+- 按下原生手柄动作条上的纯敌对技能时，优先使用准星下的存活敌人（`mouseover`），其次是存活的 `softenemy`，两者都没有时使用游戏原来的施法逻辑。**不会因超出射程、视线受阻等施法失败而换目标重试。**
+- 不自动施法，不额外切换目标或绑定按键，不改动动作条内容或宏。`SecureHandlerWrapScript` 仅在玩家按键时临时给当前按钮传入施法单位，原始点击结束后清理。没有锁定敌人时，游戏自身的自动选敌仍可能锁定目标。
+- 只支持原生手柄可翻页动作条上的直接法术。不接管治疗、友方/敌方两用技能、物品、宏、常见自动攻击、蓄力松开类技能、辅助战斗和宠物条。明确指定的单位、自我或焦点施法修饰键优先。地面技能仍由游戏处理，不自动落地。其他插件重绑到自己按钮的技能不会经过原生动作条。
+- 蓝色只表示候选目标，不代表一定在射程内。关闭预览或看不到姓名板时，已启用的施法功能依旧生效。若只想看候选目标，保持施法选项关闭即可。
+
+## 标记外观
+
+两个标记均为圆角倒三角，金色实心、蓝色镂空，无装饰、无扫光。绕竖轴匀速转动（60°/秒），每 0.95 秒上下轻跳一次。每次换目标从正面开始。设置中的「标记动画」可同时切换到静态。1.0.0 的默认大小 32 自动升级为 46，其他自定义大小保留。
+
+## 聊天命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `/bcat status` | 查看软目标实际状态及各项设置；战斗中也可用。 |
+| `/bcat free on` / `off` | 启用或释放独立软目标。关闭时也隐藏蓝色提示。战斗中的更改在脱战后应用。 |
+| `/bcat preview on` / `off` | 单独显示或隐藏蓝色提示，不改变软目标行为。 |
+| `/bcat lock on` / `off` | 显示或隐藏金色锁定标记。 |
+| `/bcat spin on` / `off` | 开关两枚箭头的动画。 |
+| `/bcat harmful on` / `off` | 开关敌对技能软目标施法。默认关闭。 |
+| `/bcat size 46` | 锁定标记大小（16–64）；蓝色提示约为其 83%。 |
+| `/bcat offset 22` | 从血条顶边向上偏移（-12–80），可避开其他姓名板图标。 |
+| `/bcat reset` | 恢复 BattleCat 默认设置。 |
+
+## 工作原理与兼容性
+
+- 原生手柄模式在 `Blizzard_Gamepad/Core.lua` 中启用了敌方软目标，并令其跟随锁定对象。BattleCat 只在手柄界面、脱战时临时将 `SoftTargetMatchLocked` 设为 `0`；不改永久 CVar，也不强制打开已关闭的姓名板或 `SoftTargetEnemy`。这是客户端的共享开关，若其他插件启用了友方软目标，也可能影响它们。
+- 关闭独立软目标时，只在当前值仍归本插件管理时恢复之前的值。若原本就是 `0`，不擅自改回 `1`。切换输入界面时由客户端管理自己的临时层。若其他插件随后改写了该项，BattleCat 不会循环抢写。可先确认手柄模式、`/bcat status` 和其他插件的软目标设置，再用 `/bcat free on` 重新应用。
+- 同时运行 CF 时，建议不要同时开启两个插件的同类姓名板提示或施法重定向。如果 CF 已启用 Free Soft Target 或其某个功能需要独立软目标，关闭 BattleCat 的对应功能不一定会让游戏重新绑定目标。
+- 使用 `PLAYER_TARGET_CHANGED`、`PLAYER_SOFT_ENEMY_CHANGED` 和姓名板事件驱动两个独立的不可点击标记，不按怪物名字匹配，也不改姓名板本身。动画只在标记可见且开启动画时更新。位移和旋转共享同一时钟，最高点不切换播放方向或重置贴图。
+
+## English quick start
+
+BattleCat is a standalone gamepad targeting addon for WoW: Forever. It marks your locked enemy with a solid gold triangle and the candidate with a hollow blue triangle. When they match, only gold appears.
+
+1. Exit the game and extract the [main branch ZIP](https://github.com/Cat-Forever/BattleCat-Forever/archive/refs/heads/main.zip). Copy only the inner `BattleCat` folder to `_forever_/Interface/AddOns/`.
+2. Enable BattleCat, the native gamepad interface and enemy nameplates. Use `/bcat` to preview the markers and adjust their size, offset and animation.
+3. **Harmful-only soft casting is off by default.** If enabled, pressing an eligible hostile spell on the native gamepad bars prioritizes a living hostile under the reticle, then the soft enemy, then normal targeting. It does not cast automatically, retry a failed cast, or change heals or macros. Use `/bcat status` to check the active settings. Combat-restricted changes take effect after combat.
+
+## 美术与开发
+
+- 运行插件无需 Python。仓库已包含完整贴图。银渐层抱剑图标由 [ChatCat](https://github.com/Cat-Forever/ChatCat-Forever) 系列图标改绘，两个三角标记及动画由几何公式生成，不包含 Controller Forever 的代码或素材。
+- 如需重新生成素材，请安装 Pillow、NumPy。`python tools/paint_icon.py <ChatCat.png路径>` 重绘图标；`python tools/markers.py` 生成两套 128 帧动画贴图；`python tools/preview.py` 生成示意图（需要 Windows 微软雅黑）。
+- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.1.2.zip`。打包只使用 Python 标准库。
+- 离线测试使用 Lua 5.1：`lua tests/battlecat.lua` 和 `lua tests/casting.lua`。可选：将 `FOREVER_UI` 指向本地解出的客户端 UI 目录 `Interface/AddOns`，在第二项测试中加载原生 `SecureTemplates.lua`。离线模拟不能替代游戏实测。
