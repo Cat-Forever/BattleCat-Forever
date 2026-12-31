@@ -8,6 +8,7 @@ local L = {
     pendingOn = "Off until combat ends.", pendingOff = "Still active until combat ends.",
     size = "Marker size", offset = "Height", reset = "Defaults", hardLabel = "Locked", softLabel = "Candidate",
     hint = "Enable enemy nameplates. Solid gold marks your lock. Hollow blue marks the candidate.",
+    freeTip = "Aim at another enemy without losing your lock. Changes made in combat apply after combat.",
     tip = "On press: hostile mouseover → soft enemy → normal cast. Heals and macros stay unchanged.",
     pending = "Soft targeting will update after combat.", off = "Soft targeting is managed by the game or another addon.",
     pad = "Switch to the gamepad interface to use independent soft targeting.",
@@ -25,6 +26,7 @@ if locale == "zhCN" then
         pendingOn = "当前关闭，脱战后开启。", pendingOff = "当前仍开启，脱战后关闭。",
         size = "标记大小", offset = "垂直偏移", reset = "恢复默认", hardLabel = "已锁定", softLabel = "软目标",
         hint = "请开启敌方姓名板。金色实心为锁定目标，蓝色空心为候选目标，重合时只显示金色。",
+        freeTip = "锁定后仍可用准星预选另一名敌人。战斗中的更改将在脱战后生效。",
         tip = "开启后按技能键：准星指向的敌人 → 软目标 → 原施法逻辑。治疗和宏不变。",
         pending = "独立软目标设置将在脱战后生效。", off = "软目标交由游戏或其他插件管理。",
         pad = "切换到手柄界面后，才能使用独立软目标。",
@@ -41,6 +43,7 @@ elseif locale == "zhTW" then
         pendingOn = "目前關閉，脫離戰鬥後開啟。", pendingOff = "目前仍開啟，脫離戰鬥後關閉。",
         size = "標記大小", offset = "垂直偏移", reset = "恢復預設", hardLabel = "已鎖定", softLabel = "軟目標",
         hint = "請開啟敵方名條。金色實心為鎖定目標，藍色空心為候選目標，重合時只顯示金色。",
+        freeTip = "鎖定後仍可用準星預選另一名敵人。戰鬥中的變更會在脫離戰鬥後生效。",
         tip = "開啟後按技能鍵：準星指向的敵人 → 軟目標 → 原施法邏輯。治療和巨集不變。",
         pending = "獨立軟目標設定將在脫離戰鬥後生效。", off = "軟目標交由遊戲或其他插件管理。",
         pad = "切換到手把介面後，才能使用獨立軟目標。",
@@ -51,8 +54,8 @@ elseif locale == "zhTW" then
 end
 BC.L = L
 
-local panel, status, castStatus, hard, soft
-local checks, values = {}, {}
+local panel
+local checks, values, settings = {}, {}, {}
 local function label(parent, font, title, x, y)
     local text = parent:CreateFontString(nil, "OVERLAY", font)
     text:SetPoint("TOPLEFT", x, -y)
@@ -118,29 +121,50 @@ function BC.RefreshPanel()
     local db = BC.db
     for k, b in pairs(checks) do b:SetChecked(db[k]) end
     for k, text in pairs(values) do text:SetText(tostring(db[k])) end
-    preview(hard, db.lock)
-    preview(soft, (db.free or BC.CastingActive()) and db.preview)
-    status:SetText(BC.Status())
-    castStatus:SetText(BC.CastStatus())
+    preview(panel.hard, db.lock)
+    preview(panel.soft, (db.free or BC.CastingActive()) and db.preview)
+    panel.status:SetText(BC.Status())
+    panel.castStatus:SetText((panel.castPrefix or "") .. BC.CastStatus())
 end
 
-function BC.CreateOptions()
-    if not Settings or not Settings.RegisterCanvasLayoutCategory then return end
-    panel = CreateFrame("Frame")
-    panel:Hide()
+local function artwork()
     local icon = panel:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("TOPLEFT", 16, -9)
     icon:SetSize(58, 58)
     icon:SetTexture(BC.path .. "BattleCat.tga")
-    label(panel, "GameFontNormalLarge", "|cffffcd73Battle|rCat", 84, 13)
-    local hint = label(panel, "GameFontHighlightSmall", L.hint, 84, 40)
-    hint:SetJustifyH("LEFT")
-    hint:SetWidth(440)
     local bg = panel:CreateTexture(nil, "BACKGROUND")
     bg:SetPoint("TOPLEFT", 20, -72)
     bg:SetSize(502, 194)
     bg:SetColorTexture(.025, .055, .095, .84)
-    hard, soft = sample(70, true), sample(316, false)
+    panel.hard, panel.soft = sample(70, true), sample(316, false)
+    panel:SetScript("OnShow", BC.RefreshPanel)
+end
+
+-- Only the read-only sample uses a custom row. All interactive rows belong
+-- to the game's SettingsList, which supplies the controller focus and keys.
+local function initPreview(_, frame)
+    panel = frame
+    if not panel.hard then
+        artwork()
+        panel.castPrefix = L.harmful .. ":  "
+        panel.status = label(panel, "GameFontNormal", "", 84, 10)
+        panel.castStatus = label(panel, "GameFontHighlightSmall", "", 84, 41)
+        for _, text in ipairs({panel.status, panel.castStatus}) do
+            text:SetWidth(440)
+            text:SetJustifyH("LEFT")
+        end
+    end
+    BC.RefreshPanel()
+end
+
+local function legacyCanvas()
+    panel = CreateFrame("Frame")
+    panel:Hide()
+    artwork()
+    label(panel, "GameFontNormalLarge", "|cffffcd73Battle|rCat", 84, 13)
+    local hint = label(panel, "GameFontHighlightSmall", L.hint, 84, 40)
+    hint:SetJustifyH("LEFT")
+    hint:SetWidth(440)
     check("free", 24, 269)
     check("preview", 24, 301)
     check("lock", 284, 269)
@@ -148,17 +172,61 @@ function BC.CreateOptions()
     stepper("size", 28, 338)
     stepper("offset", 288, 338)
     check("harmful", 24, 379)
-    castStatus = label(panel, "GameFontNormalSmall", "", 286, 388)
-    castStatus:SetWidth(230)
-    castStatus:SetJustifyH("LEFT")
+    panel.castStatus = label(panel, "GameFontNormalSmall", "", 286, 388)
+    panel.castStatus:SetWidth(230)
+    panel.castStatus:SetJustifyH("LEFT")
     local rule = label(panel, "GameFontHighlightSmall", L.tip, 28, 414)
     rule:SetWidth(490)
     rule:SetJustifyH("LEFT")
-    status = label(panel, "GameFontNormal", "", 28, 451)
-    status:SetJustifyH("LEFT")
-    status:SetWidth(348)
+    panel.status = label(panel, "GameFontNormal", "", 28, 451)
+    panel.status:SetJustifyH("LEFT")
+    panel.status:SetWidth(348)
     button(386, 448, 116, L.reset, function() BC.Save("reset") end)
-    panel:SetScript("OnShow", BC.RefreshPanel)
-    BC.category = Settings.RegisterCanvasLayoutCategory(panel, name)
+    return Settings.RegisterCanvasLayoutCategory(panel, name)
+end
+
+-- Slash commands (including reset) also update an already visible slider or checkbox.
+function BC.NotifyOptions(key)
+    for field, setting in pairs(settings) do
+        if (key == field or key == "reset") and setting.NotifyUpdate then setting:NotifyUpdate() end
+    end
+end
+
+function BC.CreateOptions(defaults, bounds)
+    if BC.category or not (Settings and Settings.RegisterAddOnCategory) then return end
+    if Settings.RegisterVerticalLayoutCategory and Settings.RegisterProxySetting and Settings.VarType
+        and Settings.CreateCheckbox and Settings.CreateSliderOptions and Settings.CreateSlider then
+        local category, layout = Settings.RegisterVerticalLayoutCategory(name)
+        BC.category = category
+        if layout and Settings.CreateElementInitializer then
+            local row = Settings.CreateElementInitializer("BattleCatPreviewTemplate", {})
+            row.InitFrame = initPreview
+            layout:AddInitializer(row)
+        end
+        local function add(key, tooltip)
+            local range = bounds[key]
+            local kind = range and Settings.VarType.Number or Settings.VarType.Boolean
+            local setting = Settings.RegisterProxySetting(category, "BATTLECAT_" .. key:upper(), kind,
+                L[key], defaults[key], function() return BC.db[key] end, function(v) BC.Save(key, v, true) end)
+            settings[key] = setting
+            if not range then return Settings.CreateCheckbox(category, setting, tooltip) end
+            local options = Settings.CreateSliderOptions(range[1], range[2], 1)
+            if options.SetLabelFormatter and MinimalSliderWithSteppersMixin and MinimalSliderWithSteppersMixin.Label then
+                options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(v) return ("%.0f"):format(v) end)
+            end
+            Settings.CreateSlider(category, setting, options, tooltip)
+        end
+        add("free", L.freeTip)
+        add("preview", L.hint)
+        add("lock", L.hint)
+        add("spin")
+        add("size")
+        add("offset")
+        add("harmful", L.castNeedsPad .. " " .. L.tip)
+    elseif Settings.RegisterCanvasLayoutCategory then
+        BC.category = legacyCanvas()
+    else
+        return
+    end
     Settings.RegisterAddOnCategory(BC.category)
 end

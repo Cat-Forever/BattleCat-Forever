@@ -94,15 +94,20 @@ Settings={RegisterCanvasLayoutCategory=function(p)panel=p; return {GetID=functio
     RegisterAddOnCategory=noop, OpenToCategory=function(id)assert(id=='BattleCat');panel:Show() end}
 local out=print
 print=function(s)log[#log+1]=s end
-local ns={}
-for line in io.lines('BattleCat/BattleCat.toc') do
-    local src=line:match('^([%w]+%.lua)')
-    if src then assert(loadfile('BattleCat/'..src))('BattleCat',ns) end
+local function loadAddon()
+    local ns={}
+    for line in io.lines('BattleCat/BattleCat.toc') do
+        local src=line:match('^([%w]+%.lua)')
+        if src then assert(loadfile('BattleCat/'..src))('BattleCat',ns) end
+    end
+    return ns
 end
+local ns=loadAddon()
 local gold,blue=frames[1],frames[2]
 BattleCatSettings={size=TEST_SIZE or 32,offset=22,spin=false,free=true}
 fire('ADDON_LOADED','OtherAddon'); check(not ns.db,'addon name filter')
 fire('ADDON_LOADED','BattleCat')
+fire('PLAYER_LOGIN')
 check(ns.db.size==(TEST_SIZE==40 and 40 or 46) and ns.db.spin==false and ns.db.lock,'saved settings normalized')
 check(ns.db.harmful==false and not ns.CastingActive(),'casting defaults off')
 local cmd=assert(SlashCmdList.BATTLECAT)
@@ -209,4 +214,54 @@ cmd('free on');check(ns.CastingActive() and wraps==1,'no double-wrapping')
 cmd('reset');check(not ns.db.harmful and not ns.CastingActive(),'reset disarms casting')
 signal('PLAYER_LOGOUT');check(cv.SoftTargetMatchLocked=='1','logout restore')
 check(not TargetUnit and not SetBinding and not CastSpell,'no casting or binding APIs required')
+
+-- A second login with the native controller list, loaded after PLAYER_LOGIN.
+Settings=nil
+ns=loadAddon()
+fire('ADDON_LOADED','BattleCat');fire('PLAYER_LOGIN')
+check(not ns.category and seen.ADDON_LOADED,'wait for the Settings module')
+local rows,category,sample={}, {GetID=function() return 42 end}, object('preview')
+local layout={AddInitializer=function(self,row) self.preview=row end}
+MinimalSliderWithSteppersMixin={Label={Right=1}}
+Settings={
+    VarType={Boolean='boolean',Number='number'},
+    RegisterCanvasLayoutCategory=function() error('canvas would bypass the gamepad list') end,
+    RegisterVerticalLayoutCategory=function(name) assert(name=='BattleCat');return category,layout end,
+    CreateElementInitializer=function(template) assert(template=='BattleCatPreviewTemplate');return {} end,
+    RegisterProxySetting=function(cat,id,kind,title,default,get,set)
+        assert(cat==category and id:match('^BATTLECAT_') and not rows[id] and title~='')
+        assert(type(default)==kind and type(get())==kind)
+        local row={default=default,get=get,set=set,NotifyUpdate=function(self)self.display=get()end}
+        rows[id]=row
+        return row
+    end,
+    CreateCheckbox=function(_,row) assert(type(row.get())=='boolean');row.checkbox=true end,
+    CreateSliderOptions=function(low,high,step) return {low=low,high=high,step=step,
+        SetLabelFormatter=function(self,_,format)self.format=format end} end,
+    CreateSlider=function(_,row,options) row.options=options end,
+    RegisterAddOnCategory=function(cat)assert(cat==category and not category.registered);cat.registered=true end,
+    OpenToCategory=function(id)assert(id==42);layout.preview:InitFrame(sample) end,
+}
+fire('ADDON_LOADED','OtherAddon');check(not ns.category,'unrelated module ignored')
+fire('ADDON_LOADED','Blizzard_Settings_Shared')
+check(category.registered and not seen.ADDON_LOADED,'register once and release listener')
+signal('PLAYER_ENTERING_WORLD')
+cmd=SlashCmdList.BATTLECAT
+cmd(''); local marker=sample.hard;cmd('')
+check(marker and marker==sample.hard and sample.status.text==ns.L.active,'reusable inline preview and live status')
+for _,key in ipairs({'FREE','PREVIEW','LOCK','SPIN','HARMFUL'}) do
+    check(rows['BATTLECAT_'..key].checkbox,'native checkbox: '..key)
+end
+local size,offset=rows.BATTLECAT_SIZE,rows.BATTLECAT_OFFSET
+check(size.options.low==16 and size.options.high==64 and size.default==46 and size.options.step==1,'size range')
+check(offset.options.low==-12 and offset.options.high==80 and offset.options.format(-5)=='-5','signed offset')
+size.set(41);offset.set(-5)
+check(marker.width==41 and marker.dy==-5 and ns.db.size==41,'slider updates saved values and sample')
+rows.BATTLECAT_LOCK.set(false);check(not marker:IsVisible(),'native toggle updates preview')
+combat=true;rows.BATTLECAT_HARMFUL.set(true)
+check(ns.CastPending() and not ns.CastingActive(),'controller respects combat deferral')
+combat=false;signal('PLAYER_REGEN_ENABLED');check(ns.CastingActive(),'deferred controller change applied')
+cmd('size 63');check(size.display==63,'command updates native slider')
+cmd('reset');check(size.display==46 and offset.display==22 and rows.BATTLECAT_HARMFUL.display==false
+    and not ns.CastingActive() and marker:IsVisible(),'reset synchronizes native rows, sample and casting')
 out(GetLocale()..': '..n..' checks passed')

@@ -56,7 +56,7 @@ function BC.Status()
     return L.active
 end
 
-local function save(key, value)
+local function save(key, value, fromSettings)
     if key == "reset" then
         for k, v in pairs(defaults) do BC.db[k] = v end
     else
@@ -66,6 +66,7 @@ local function save(key, value)
     if key == "harmful" or key == "free" or key == "reset" then BC.ApplyCasting() end
     BC.RefreshMarkers(true)
     BC.RefreshPanel()
+    if not fromSettings then BC.NotifyOptions(key) end
 end
 BC.Save = save
 
@@ -123,7 +124,7 @@ local function init()
     db.largeMarkersV1 = true
     for k in pairs(defaults) do db[k] = normalize(k, db[k]) end
     BattleCatSettings, BC.db = db, db
-    BC.CreateOptions()
+    events:RegisterEvent("PLAYER_LOGIN")
     SLASH_BATTLECAT1, SLASH_BATTLECAT2 = "/bcat", "/battlecat"
     SlashCmdList.BATTLECAT = command
     for _, name in ipairs({"PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_LOGOUT",
@@ -139,10 +140,15 @@ end
 
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, event, arg)
-    if event == "ADDON_LOADED" then
+    if event == "ADDON_LOADED" and not BC.db then
         if arg ~= addonName then return end
         self:UnregisterEvent(event)
         init()
+    elseif event == "PLAYER_LOGIN" or event == "ADDON_LOADED" then
+        if event == "ADDON_LOADED" and not (arg and arg:match("^Blizzard_Settings")) then return end
+        self:UnregisterEvent(event)
+        BC.CreateOptions(defaults, bounds)
+        if not BC.category then self:RegisterEvent("ADDON_LOADED") end
     elseif event == "PLAYER_LOGOUT" then
         inWorld = false
         applyFree(false)

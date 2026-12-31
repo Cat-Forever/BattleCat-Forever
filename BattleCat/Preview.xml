@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Frame name="BattleCatPreviewTemplate" virtual="true">
+        <Size x="542" y="266"/>
+    </Frame>
+</Ui>

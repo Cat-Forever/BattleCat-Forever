@@ -4,7 +4,7 @@
 
 《魔兽世界：无限》的手柄选敌插件。锁定一个敌人后，转动镜头就能预选另一个。**金色实心倒三角**标出当前锁定的敌人，**蓝色空心倒三角**标出候选敌人。
 
-**v1.1.2** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
+**v1.1.3** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
 
 ![BattleCat 姓名板标记动效示意](Preview.gif)
 
@@ -14,7 +14,7 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 
 1. 退出游戏，下载并解压 [main 分支 ZIP](https://github.com/Cat-Forever/BattleCat-Forever/archive/refs/heads/main.zip)。
 2. 只把里面的 **`BattleCat` 文件夹**复制到 `_forever_/Interface/AddOns/`，不要复制外层 `BattleCat-Forever-main`。确认安装路径为 `_forever_/Interface/AddOns/BattleCat/BattleCat.toc`。
-3. 启动游戏并启用 BattleCat。切换到原生手柄界面，开启敌方姓名板，输入 `/bcat` 或 `/battlecat` 打开设置。
+3. 启动游戏并启用 BattleCat。切换到原生手柄界面，开启敌方姓名板。
 
 更新时替换 `AddOns/BattleCat` 即可，不需要删除 `WTF` 中的设置。
 
@@ -22,7 +22,9 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 
 锁定一只敌人后，将准星移向另一只。默认情况下蓝色标记跟随游戏原生的 `softenemy`，不改变你的按键或施法。两个目标重合时只显示金色标记。目标死亡、离开姓名板范围或姓名板不可访问时不显示标记。
 
-面板可预览标记，分别开关独立软目标、候选提示、锁定提示、动画和敌对施法，也可调整大小和高度。设置按账号保存。键鼠界面保留锁定提示，不修改该界面的软目标。
+打开 **游戏菜单 → 选项 → 插件**，用十字键在左侧选中 **BattleCat**，按 **A** 进入右侧设置。上下选行，A 切换开关，左右调整标记大小和垂直偏移。面板上方同步预览标记并显示软目标和施法状态。也可输入 `/bcat` 或 `/battlecat` 打开同一页。
+
+设置按账号保存。键鼠界面保留锁定提示，不修改该界面的软目标。
 
 ## 软目标施法（仅敌对技能，默认关闭）
 
@@ -63,12 +65,12 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 BattleCat is a standalone gamepad targeting addon for WoW: Forever. It marks your locked enemy with a solid gold triangle and the candidate with a hollow blue triangle. When they match, only gold appears.
 
 1. Exit the game and extract the [main branch ZIP](https://github.com/Cat-Forever/BattleCat-Forever/archive/refs/heads/main.zip). Copy only the inner `BattleCat` folder to `_forever_/Interface/AddOns/`.
-2. Enable BattleCat, the native gamepad interface and enemy nameplates. Use `/bcat` to preview the markers and adjust their size, offset and animation.
+2. Enable BattleCat, the native gamepad interface and enemy nameplates. Under **Game Menu → Options → AddOns**, select **BattleCat** with the D-pad and press **A** to focus the right pane. Use A for toggles and left/right for sliders. `/bcat` opens the same page.
 3. **Harmful-only soft casting is off by default.** If enabled, pressing an eligible hostile spell on the native gamepad bars prioritizes a living hostile under the reticle, then the soft enemy, then normal targeting. It does not cast automatically, retry a failed cast, or change heals or macros. Use `/bcat status` to check the active settings. Combat-restricted changes take effect after combat.
 
 ## 美术与开发
 
 - 运行插件无需 Python。仓库已包含完整贴图。银渐层抱剑图标由 [ChatCat](https://github.com/Cat-Forever/ChatCat-Forever) 系列图标改绘，两个三角标记及动画由几何公式生成，不包含 Controller Forever 的代码或素材。
 - 如需重新生成素材，请安装 Pillow、NumPy。`python tools/paint_icon.py <ChatCat.png路径>` 重绘图标；`python tools/markers.py` 生成两套 128 帧动画贴图；`python tools/preview.py` 生成示意图（需要 Windows 微软雅黑）。
-- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.1.2.zip`。打包只使用 Python 标准库。
+- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.1.3.zip`。打包只使用 Python 标准库。
 - 离线测试使用 Lua 5.1：`lua tests/battlecat.lua` 和 `lua tests/casting.lua`。可选：将 `FOREVER_UI` 指向本地解出的客户端 UI 目录 `Interface/AddOns`，在第二项测试中加载原生 `SecureTemplates.lua`。离线模拟不能替代游戏实测。
