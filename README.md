@@ -2,9 +2,9 @@
 
 # BattleCat
 
-《魔兽世界：无限》的手柄选敌插件。锁定一个敌人后，转动镜头就能预选另一个。**金色实心倒三角**标出当前锁定的敌人，**蓝色空心倒三角**标出候选敌人。
+《魔兽世界：无限》的手柄选目标插件。**金色实心倒三角**标出锁定的敌人，**蓝色空心倒三角**标出候选敌人。用右摇杆或方向键选择友方时，**薄荷绿边框**标出治疗对象，不用放开敌人。
 
-**v1.1.3** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
+**v1.2.5** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
 
 ![BattleCat 姓名板标记动效示意](Preview.gif)
 
@@ -25,6 +25,28 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 打开 **游戏菜单 → 选项 → 插件**，用十字键在左侧选中 **BattleCat**，按 **A** 进入右侧设置。上下选行，A 切换开关，左右调整标记大小和垂直偏移。面板上方同步预览标记并显示软目标和施法状态。也可输入 `/bcat` 或 `/battlecat` 打开同一页。
 
 设置按账号保存。键鼠界面保留锁定提示，不修改该界面的软目标。
+
+## 友方软目标
+
+在原生手柄界面，按住 **LB** 再按方向键。两个模式默认关闭，选择会按账号保存。再次按同一组合键关闭，按另一组直接切换。安装完成后战斗中也能切换；如果在战斗中重载插件，需要先脱战一次。
+
+| 组合键 | 功能 |
+| --- | --- |
+| LB + ↑ / ↓ | 屏蔽原生动作，暂时留空。 |
+| LB + → | **治疗摇杆**：直接拨右摇杆选人，无需额外按键。轻拨走一格，持续推动连续移动，到边缘停下，松手保留选择。左摇杆照常走路，关闭后右摇杆恢复镜头控制。 |
+| LB + ← | **队伍方向键**：松开 LB，用无修饰十字键选人。LT、RT、LT + RT 层仍是原动作。 |
+
+- **小队 2+2**：竖排时 ↑ ↓ 循环、← 焦点、→ 自己；横排时 ← → 循环、↑ 焦点、↓ 自己。再按焦点可回到之前的队员。没有友方焦点时优先跳到坦克，其次为首位其他队员。多列团队中上下在列内移动、左右换列。以原生框体布局为准，无法读取位置时按队伍顺序或团队小组排列；战斗中的布局变动脱战后更新。没有第二套共享快捷键。
+- **软选择，不换锁定**：方向键上方显示模式和选中的名字。按下原生动作条上的直接治疗、增益、驱散或复活法术时才临时传入该单位。已手动锁定的存活友方优先，直到你再次移动选择。不会执行选中、清除目标或自动施法。明确的单位、自我或焦点施法键优先；不接管宏、物品或蓄力技能。纯敌对技能不使用友方选择，两个友方模式也不依赖「独立软目标」或敌对施法开关。
+- **速度**：`/bcat` →「治疗摇杆速度」，普通（Normal，默认）、快、最快，持续推动时约 5、10、15 步/秒。战斗中修改速度或重置设置会等到脱战再应用。治疗摇杆临时启用右摇杆方向按键；加速档会缩短客户端共享安全状态驱动的刷新间隔，退出或切回普通时归还。
+
+### 单人测试团队框体
+
+在原生手柄界面输入 `/bcat solo on`，或在 `/bcat` 勾选「单人测试团队框体」。插件会在屏幕正中央显示 **10 个暴雪原生团队成员框体**，使用 `CompactRaidGroupTemplate` / `CompactRaidGroupUnitFrameTemplate` 和 `DefaultCompactUnitFrameSetup`，每个成员的单位都是 `player`。布局跟随游戏的分组、排列方向、每行人数和框体尺寸设置。游戏的团队容器在单人时会自动隐藏，所以测试框体使用独立的显示父框架，不占用真实团队的成员池，也不改写编辑模式设置。
+
+按 **LB + ←** 开启方向键选人，或按 **LB + →** 开启治疗摇杆。方向键可循环，摇杆在边缘停下。绿色边框标示当前成员，方向键上方显示序号，软目标始终是自己。入队或进入编辑模式时自动隐藏，单人时恢复。默认关闭，战斗中更改开关会等到脱战生效。
+
+单人测试使用原生模板和布局，但不调用真实团队的整套刷新逻辑。客户端不允许插件判断 `UnitInRange` 返回的受限布尔值。测试框体将生命值和资源值直接传给原生进度条，不判断距离、不计算治疗预测。真实队伍的显示和更新仍由游戏处理。
 
 ## 软目标施法（仅敌对技能，默认关闭）
 
@@ -49,6 +71,8 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 | `/bcat lock on` / `off` | 显示或隐藏金色锁定标记。 |
 | `/bcat spin on` / `off` | 开关两枚箭头的动画。 |
 | `/bcat harmful on` / `off` | 开关敌对技能软目标施法。默认关闭。 |
+| `/bcat speed normal` / `fast` / `fastest` | 调整治疗摇杆连续移动速度，默认 `normal`。 |
+| `/bcat solo on` / `off` | 开关单人测试团队框体，不会切换选人模式。 |
 | `/bcat size 46` | 锁定标记大小（16–64）；蓝色提示约为其 83%。 |
 | `/bcat offset 22` | 从血条顶边向上偏移（-12–80），可避开其他姓名板图标。 |
 | `/bcat reset` | 恢复 BattleCat 默认设置。 |
@@ -57,7 +81,7 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 
 - 原生手柄模式在 `Blizzard_Gamepad/Core.lua` 中启用了敌方软目标，并令其跟随锁定对象。BattleCat 只在手柄界面、脱战时临时将 `SoftTargetMatchLocked` 设为 `0`；不改永久 CVar，也不强制打开已关闭的姓名板或 `SoftTargetEnemy`。这是客户端的共享开关，若其他插件启用了友方软目标，也可能影响它们。
 - 关闭独立软目标时，只在当前值仍归本插件管理时恢复之前的值。若原本就是 `0`，不擅自改回 `1`。切换输入界面时由客户端管理自己的临时层。若其他插件随后改写了该项，BattleCat 不会循环抢写。可先确认手柄模式、`/bcat status` 和其他插件的软目标设置，再用 `/bcat free on` 重新应用。
-- 同时运行 CF 时，建议不要同时开启两个插件的同类姓名板提示或施法重定向。如果 CF 已启用 Free Soft Target 或其某个功能需要独立软目标，关闭 BattleCat 的对应功能不一定会让游戏重新绑定目标。
+- 切勿让两个插件同时接管 LB、方向键、右摇杆或同一动作条的施法单位。BattleCat 不读取或更改 CF 的设置。如果 CF 已启用 Free Soft Target 或其某个功能需要独立软目标，关闭 BattleCat 的对应功能不一定会让游戏重新绑定目标。
 - 使用 `PLAYER_TARGET_CHANGED`、`PLAYER_SOFT_ENEMY_CHANGED` 和姓名板事件驱动两个独立的不可点击标记，不按怪物名字匹配，也不改姓名板本身。动画只在标记可见且开启动画时更新。位移和旋转共享同一时钟，最高点不切换播放方向或重置贴图。
 
 ## English quick start
@@ -67,10 +91,14 @@ BattleCat is a standalone gamepad targeting addon for WoW: Forever. It marks you
 1. Exit the game and extract the [main branch ZIP](https://github.com/Cat-Forever/BattleCat-Forever/archive/refs/heads/main.zip). Copy only the inner `BattleCat` folder to `_forever_/Interface/AddOns/`.
 2. Enable BattleCat, the native gamepad interface and enemy nameplates. Under **Game Menu → Options → AddOns**, select **BattleCat** with the D-pad and press **A** to focus the right pane. Use A for toggles and left/right for sliders. `/bcat` opens the same page.
 3. **Harmful-only soft casting is off by default.** If enabled, pressing an eligible hostile spell on the native gamepad bars prioritizes a living hostile under the reticle, then the soft enemy, then normal targeting. It does not cast automatically, retry a failed cast, or change heals or macros. Use `/bcat status` to check the active settings. Combat-restricted changes take effect after combat.
+4. **Friendly soft targeting:** LB + Right toggles Healing Stick; LB + Left toggles Party D-Pad. LB + Up/Down are reserved. Flick or hold the right stick, or navigate with the plain D-pad. For a vertical party, Left jumps to focus and Right to self. In a horizontal party these move to Up and Down. Direct helpful spells use the selection without replacing your target. `/bcat speed normal|fast|fastest` adjusts stick repeat speed.
+
+5. Use `/bcat solo on` to practice on ten native Blizzard raid unit frames bound to `player`. They use your raid layout settings and hide in groups or Edit Mode. Turn them off with `/bcat solo off`.
 
 ## 美术与开发
 
 - 运行插件无需 Python。仓库已包含完整贴图。银渐层抱剑图标由 [ChatCat](https://github.com/Cat-Forever/ChatCat-Forever) 系列图标改绘，两个三角标记及动画由几何公式生成，不包含 Controller Forever 的代码或素材。
 - 如需重新生成素材，请安装 Pillow、NumPy。`python tools/paint_icon.py <ChatCat.png路径>` 重绘图标；`python tools/markers.py` 生成两套 128 帧动画贴图；`python tools/preview.py` 生成示意图（需要 Windows 微软雅黑）。
-- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.1.3.zip`。打包只使用 Python 标准库。
-- 离线测试使用 Lua 5.1：`lua tests/battlecat.lua` 和 `lua tests/casting.lua`。可选：将 `FOREVER_UI` 指向本地解出的客户端 UI 目录 `Interface/AddOns`，在第二项测试中加载原生 `SecureTemplates.lua`。离线模拟不能替代游戏实测。
+- `python tools/party.py` 用几何图形绘制友方选择图标，输出 `Party.tga`，不需要任何输入素材。
+- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.2.5.zip`。打包只使用 Python 标准库。
+- 离线测试使用 Lua 5.1：`lua tests/battlecat.lua`、`lua tests/casting.lua` 和 `lua tests/friends.lua`。可选：将 `FOREVER_UI` 指向本地解出的客户端 UI 目录 `Interface/AddOns`，让施法和友方测试加载原生 `SecureTemplates.lua`，友方测试还会加载 `SecureHandlers.lua` 和 `SecureStateDriver.lua`。离线模拟不能替代游戏实测。

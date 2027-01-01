@@ -9,13 +9,18 @@ local L = {
     size = "Marker size", offset = "Height", reset = "Defaults", hardLabel = "Locked", softLabel = "Candidate",
     hint = "Enable enemy nameplates. Solid gold marks your lock. Hollow blue marks the candidate.",
     freeTip = "Aim at another enemy without losing your lock. Changes made in combat apply after combat.",
-    tip = "On press: hostile mouseover → soft enemy → normal cast. Heals and macros stay unchanged.",
+    tip = "On press: hostile mouseover → soft enemy → normal cast. Independent of friendly targeting.",
+    party = "Friendly soft target", stick = "Healing Stick", dpad = "Party D-Pad",
+    speed = "Healing Stick speed", speeds = {"Normal", "Fast", "Fastest"},
+    solo = "Solo raid test",
+    soloTip = "Show 10 native Blizzard raid unit frames while solo, all assigned to you. Use LB + Left or Right to navigate. Hidden in groups and Edit Mode. Changes apply after combat.",
+    partyTip = "LB + Right: Healing Stick. LB + Left: Party D-Pad. Repeat to turn off. Hold the right stick to repeat steps. Speed changes apply after combat.",
     pending = "Soft targeting will update after combat.", off = "Soft targeting is managed by the game or another addon.",
     pad = "Switch to the gamepad interface to use independent soft targeting.",
     disabled = "The game or another addon has disabled soft targeting while locked.",
     conflict = "Independent targeting is unavailable. Check other targeting addons.",
     active = "|cff76ebc7Independent soft targeting is active.|r",
-    help = "/bcat   •   /bcat free|preview|lock|spin|harmful on|off   •   /bcat size 46   •   /bcat offset 22   •   /bcat reset",
+    help = "/bcat   •   /bcat free|preview|lock|spin|harmful|solo on|off   •   /bcat size 46   •   /bcat offset 22   •   /bcat speed normal|fast|fastest   •   /bcat reset",
 }
 if locale == "zhCN" then
     L = {
@@ -27,7 +32,12 @@ if locale == "zhCN" then
         size = "标记大小", offset = "垂直偏移", reset = "恢复默认", hardLabel = "已锁定", softLabel = "软目标",
         hint = "请开启敌方姓名板。金色实心为锁定目标，蓝色空心为候选目标，重合时只显示金色。",
         freeTip = "锁定后仍可用准星预选另一名敌人。战斗中的更改将在脱战后生效。",
-        tip = "开启后按技能键：准星指向的敌人 → 软目标 → 原施法逻辑。治疗和宏不变。",
+        tip = "开启后按技能键：准星指向的敌人 → 软目标 → 原施法逻辑。与友方软目标独立。",
+        party = "友方软目标", stick = "治疗摇杆", dpad = "队伍方向键",
+        speed = "治疗摇杆速度", speeds = {"普通", "快", "最快"},
+        solo = "单人测试团队框体",
+        soloTip = "单人时显示 10 个暴雪原生团队成员框体，全部指向自己。按 LB + 左或右开启选人。入队或进入编辑模式时隐藏。战斗中修改将在脱战后生效。",
+        partyTip = "LB + 右：治疗摇杆。LB + 左：队伍方向键。再按一次关闭。速度影响持续推动右摇杆时的选人频率，战斗中修改将在脱战后生效。",
         pending = "独立软目标设置将在脱战后生效。", off = "软目标交由游戏或其他插件管理。",
         pad = "切换到手柄界面后，才能使用独立软目标。",
         disabled = "游戏或其他插件已关闭敌方软目标，或限制了锁定时的软目标。",
@@ -44,7 +54,12 @@ elseif locale == "zhTW" then
         size = "標記大小", offset = "垂直偏移", reset = "恢復預設", hardLabel = "已鎖定", softLabel = "軟目標",
         hint = "請開啟敵方名條。金色實心為鎖定目標，藍色空心為候選目標，重合時只顯示金色。",
         freeTip = "鎖定後仍可用準星預選另一名敵人。戰鬥中的變更會在脫離戰鬥後生效。",
-        tip = "開啟後按技能鍵：準星指向的敵人 → 軟目標 → 原施法邏輯。治療和巨集不變。",
+        tip = "開啟後按技能鍵：準星指向的敵人 → 軟目標 → 原施法邏輯。與友方軟目標獨立。",
+        party = "友方軟目標", stick = "治療搖桿", dpad = "隊伍方向鍵",
+        speed = "治療搖桿速度", speeds = {"普通", "快", "最快"},
+        solo = "單人測試團隊框架",
+        soloTip = "單人時顯示 10 個暴雪原生團隊成員框架，全部指向自己。按 LB + 左或右開啟選人。入隊或進入編輯模式時隱藏。戰鬥中修改將在脫離戰鬥後生效。",
+        partyTip = "LB + 右：治療搖桿。LB + 左：隊伍方向鍵。再按一次關閉。速度影響持續推動右搖桿時的選人頻率，戰鬥中修改將在脫離戰鬥後生效。",
         pending = "獨立軟目標設定將在脫離戰鬥後生效。", off = "軟目標交由遊戲或其他插件管理。",
         pad = "切換到手把介面後，才能使用獨立軟目標。",
         disabled = "遊戲或其他插件已關閉敵方軟目標，或限制了鎖定時的軟目標。",
@@ -82,11 +97,13 @@ local function check(key, x, y)
 end
 
 local function stepper(key, x, y)
+    local step = key == "speed" and 1 or 2
+    local width = key == "speed" and 80 or 42
     label(panel, "GameFontNormal", L[key], x, y+5)
     values[key] = label(panel, "GameFontHighlight", "", x+142, y+5)
-    values[key]:SetWidth(42)
-    button(x+112, y, 30, "-", function() BC.Save(key, BC.db[key]-2) end)
-    button(x+184, y, 30, "+", function() BC.Save(key, BC.db[key]+2) end)
+    values[key]:SetWidth(width)
+    button(x+112, y, 30, "-", function() BC.Save(key, BC.db[key]-step) end)
+    button(x+142+width, y, 30, "+", function() BC.Save(key, BC.db[key]+step) end)
 end
 
 local function sample(x, isLock)
@@ -120,7 +137,7 @@ function BC.RefreshPanel()
     if not panel or not panel:IsVisible() then return end
     local db = BC.db
     for k, b in pairs(checks) do b:SetChecked(db[k]) end
-    for k, text in pairs(values) do text:SetText(tostring(db[k])) end
+    for k, text in pairs(values) do text:SetText(k == "speed" and L.speeds[db[k]] or tostring(db[k])) end
     preview(panel.hard, db.lock)
     preview(panel.soft, (db.free or BC.CastingActive()) and db.preview)
     panel.status:SetText(BC.Status())
@@ -182,6 +199,8 @@ local function legacyCanvas()
     panel.status:SetJustifyH("LEFT")
     panel.status:SetWidth(348)
     button(386, 448, 116, L.reset, function() BC.Save("reset") end)
+    stepper("speed", 28, 485)
+    check("solo", 292, 483)
     return Settings.RegisterCanvasLayoutCategory(panel, name)
 end
 
@@ -212,7 +231,9 @@ function BC.CreateOptions(defaults, bounds)
             if not range then return Settings.CreateCheckbox(category, setting, tooltip) end
             local options = Settings.CreateSliderOptions(range[1], range[2], 1)
             if options.SetLabelFormatter and MinimalSliderWithSteppersMixin and MinimalSliderWithSteppersMixin.Label then
-                options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(v) return ("%.0f"):format(v) end)
+                options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(v)
+                    return key == "speed" and L.speeds[math.floor(v + .5)] or ("%.0f"):format(v)
+                end)
             end
             Settings.CreateSlider(category, setting, options, tooltip)
         end
@@ -223,6 +244,8 @@ function BC.CreateOptions(defaults, bounds)
         add("size")
         add("offset")
         add("harmful", L.castNeedsPad .. " " .. L.tip)
+        add("speed", L.partyTip)
+        add("solo", L.soloTip)
     elseif Settings.RegisterCanvasLayoutCategory then
         BC.category = legacyCanvas()
     else

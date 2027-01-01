@@ -110,6 +110,8 @@ fire('ADDON_LOADED','BattleCat')
 fire('PLAYER_LOGIN')
 check(ns.db.size==(TEST_SIZE==40 and 40 or 46) and ns.db.spin==false and ns.db.lock,'saved settings normalized')
 check(ns.db.harmful==false and not ns.CastingActive(),'casting defaults off')
+check(ns.db.speed==1 and ns.db.partyMode=='off','normal stick, no picker on first load')
+check(ns.db.solo==false,'solo raid test defaults off')
 local cmd=assert(SlashCmdList.BATTLECAT)
 units.target,units.softenemy=A,B
 signal('PLAYER_ENTERING_WORLD')
@@ -191,6 +193,8 @@ signal('PLAYER_ENTERING_WORLD');check(gold:IsVisible() and blue:IsVisible(),'rez
 cmd(''); local opt={}
 for _,v in ipairs(frames) do if v.kind=='CheckButton' then opt[#opt+1]=v end end
 local harmful=opt[5];check(harmful and not harmful:GetChecked(),'harmful checkbox exists and is clear')
+cmd('solo on');check(ns.db.solo and opt[6]:GetChecked(),'solo command updates canvas')
+cmd('solo off');check(not ns.db.solo and not opt[6]:GetChecked(),'disable solo test')
 harmful:SetChecked(true);harmful.scripts.OnClick(harmful)
 check(ns.db.harmful and not ns.CastingActive() and ns.CastStatus()==ns.L.noBars,'no bars -> safe fallback')
 cmd('harmful off');check(not ns.db.harmful and not harmful:GetChecked(),'chat cmd and panel stay in sync')
@@ -249,10 +253,15 @@ signal('PLAYER_ENTERING_WORLD')
 cmd=SlashCmdList.BATTLECAT
 cmd(''); local marker=sample.hard;cmd('')
 check(marker and marker==sample.hard and sample.status.text==ns.L.active,'reusable inline preview and live status')
-for _,key in ipairs({'FREE','PREVIEW','LOCK','SPIN','HARMFUL'}) do
+for _,key in ipairs({'FREE','PREVIEW','LOCK','SPIN','HARMFUL','SOLO'}) do
     check(rows['BATTLECAT_'..key].checkbox,'native checkbox: '..key)
 end
 local size,offset=rows.BATTLECAT_SIZE,rows.BATTLECAT_OFFSET
+local speed=rows.BATTLECAT_SPEED
+rows.BATTLECAT_SOLO.set(true);check(ns.db.solo and rows.BATTLECAT_SOLO.get(),'solo option is saved')
+check(speed.default==1 and speed.options.high==3 and speed.options.format(1)==ns.L.speeds[1],'localized normal speed')
+cmd('speed fastest');check(speed.display==3 and ns.db.speed==3,'fastest command')
+speed.set(2);check(ns.db.speed==2,'speed slider')
 check(size.options.low==16 and size.options.high==64 and size.default==46 and size.options.step==1,'size range')
 check(offset.options.low==-12 and offset.options.high==80 and offset.options.format(-5)=='-5','signed offset')
 size.set(41);offset.set(-5)
@@ -262,6 +271,6 @@ combat=true;rows.BATTLECAT_HARMFUL.set(true)
 check(ns.CastPending() and not ns.CastingActive(),'controller respects combat deferral')
 combat=false;signal('PLAYER_REGEN_ENABLED');check(ns.CastingActive(),'deferred controller change applied')
 cmd('size 63');check(size.display==63,'command updates native slider')
-cmd('reset');check(size.display==46 and offset.display==22 and rows.BATTLECAT_HARMFUL.display==false
+cmd('reset');check(size.display==46 and offset.display==22 and speed.display==1 and rows.BATTLECAT_SOLO.display==false and rows.BATTLECAT_HARMFUL.display==false
     and not ns.CastingActive() and marker:IsVisible(),'reset synchronizes native rows, sample and casting')
 out(GetLocale()..': '..n..' checks passed')

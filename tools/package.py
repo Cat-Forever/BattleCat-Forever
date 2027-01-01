@@ -8,7 +8,7 @@ toc=addon/'BattleCat.toc'
 text=toc.read_text(encoding='utf8')
 version=re.search(r'^## Version: ([\d.]+)$',text,re.M).group(1)
 files=[toc]+[addon/line for line in text.splitlines() if line.endswith(('.lua', '.xml'))]
-for name,w,h in [('BattleCat',128,128),('Lock',64,64),('Soft',64,64),('Spin',1024,512),('Float',1024,512)]:
+for name,w,h in [('BattleCat',128,128),('Lock',64,64),('Soft',64,64),('Spin',1024,512),('Float',1024,512),('Party',256,256)]:
     fn=addon/'Textures'/(name+'.tga')
     data=fn.read_bytes()
     assert data[2]==2 and struct.unpack_from('<HHB',data,12)==(w,h,32),fn

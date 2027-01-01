@@ -45,7 +45,7 @@ function Frame:GetID() return self.id end
 function Frame:GetGamepadPageUnitSlotID() return self.slot end
 function Frame:CalculateAction(button) return self:GetID() end
 function CreateFrame(_,_,_,template)
-    assert(template=='SecureHandlerBaseTemplate' and not protected)
+    assert(template=='SecureHandlerStateTemplate' and not protected)
     return setmetatable({attrs={},header=true},Frame)
 end
 local bar={actionButtons={}}

@@ -2,10 +2,13 @@ local addonName, BC = ...
 local events = CreateFrame("Frame")
 local match = "SoftTargetMatchLocked"
 local previous, pending, inWorld
-local defaults = { free = true, preview = true, lock = true, spin = true, harmful = false, size = 46, offset = 22 }
-local bounds = { size = {16, 64}, offset = {-12, 80} }
+local defaults = { free = true, preview = true, lock = true, spin = true, harmful = false, size = 46, offset = 22,
+    speed = 1, partyMode = "off", solo = false }
+local bounds = { size = {16, 64}, offset = {-12, 80}, speed = {1, 3} }
+local speeds = {normal = 1, fast = 2, fastest = 3}
 
 local function normalize(key, value)
+    if key == "partyMode" then return (value == "stick" or value == "dpad") and value or "off" end
     local range = bounds[key]
     if range and tonumber(value) then
         return math.min(range[2], math.max(range[1], math.floor(tonumber(value) + .5)))
@@ -64,6 +67,7 @@ local function save(key, value, fromSettings)
     end
     if key == "free" or key == "reset" then applyFree(BC.db.free) end
     if key == "harmful" or key == "free" or key == "reset" then BC.ApplyCasting() end
+    if key == "speed" or key == "solo" or key == "reset" then BC.ApplyParty() end
     BC.RefreshMarkers(true)
     BC.RefreshPanel()
     if not fromSettings then BC.NotifyOptions(key) end
@@ -81,6 +85,8 @@ local function command(msg)
         return
     elseif key == "reset" then
         save(key)
+    elseif key == "speed" and speeds[arg] then
+        save(key, speeds[arg])
     elseif bounds[key] and tonumber(arg) then
         save(key, arg)
     elseif type(defaults[key]) == "boolean" and (arg == "on" or arg == "off") then
@@ -93,24 +99,29 @@ local function command(msg)
     local function flag(v) return v and "|cff70ebc0ON|r" or "|cffaaaaaaOFF|r" end
     tell(BC.Status())
     tell(BC.CastStatus())
+    tell(BC.L.party .. ":  " .. BC.PartyStatus() .. "   " .. BC.L.solo .. " " .. flag(db.solo))
     tell(("free %s   preview %s   lock %s   spin %s   size %d   offset %d"):format(
         flag(db.free), flag(db.preview), flag(db.lock), flag(db.spin), db.size, db.offset))
 end
 
 -- A nameplate may still have its old unit for the duration of the removal event.
 -- Collapse bursts of plate changes to a single pass on the following frame.
-local queued, syncInput
-local function queue(input)
+local queued, syncInput, party, layout
+local function queue(input, repaint, roster)
     syncInput = syncInput or input
+    party, layout = party or repaint, layout or roster
     if queued then return end
     queued = true
     C_Timer.After(0, function()
-        local reconcile = syncInput
-        queued, syncInput = false, false
+        local reconcile, draw, rebuild = syncInput, party, layout
+        queued, syncInput, party, layout = false, false, false, false
         if not inWorld then return end
         if reconcile then
             applyFree(BC.db.free)
             BC.ApplyCasting()
+            BC.ApplyParty()
+        elseif draw or rebuild then
+            BC.RefreshParty(rebuild)
         end
         BC.RefreshMarkers()
         if reconcile then BC.RefreshPanel() end
@@ -124,11 +135,18 @@ local function init()
     db.largeMarkersV1 = true
     for k in pairs(defaults) do db[k] = normalize(k, db[k]) end
     BattleCatSettings, BC.db = db, db
+    if EventRegistry then
+        local function editChanged() if db.solo then queue(false, true, true) end end
+        EventRegistry:RegisterCallback("EditMode.Enter", editChanged, events)
+        EventRegistry:RegisterCallback("EditMode.Exit", editChanged, events)
+    end
     events:RegisterEvent("PLAYER_LOGIN")
     SLASH_BATTLECAT1, SLASH_BATTLECAT2 = "/bcat", "/battlecat"
     SlashCmdList.BATTLECAT = command
     for _, name in ipairs({"PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_LOGOUT",
         "INPUT_DEVICE_INTERFACE_TRANSITION", "GAME_PAD_ACTIVE_CHANGED", "CVAR_UPDATE", "PLAYER_REGEN_ENABLED",
+        "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "EDIT_MODE_LAYOUTS_UPDATED", "PLAYER_FOCUS_CHANGED",
+        "GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED",
         "PLAYER_TARGET_CHANGED", "PLAYER_SOFT_ENEMY_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED"}) do
         events:RegisterEvent(name)
     end
@@ -151,20 +169,29 @@ events:SetScript("OnEvent", function(self, event, arg)
         if not BC.category then self:RegisterEvent("ADDON_LOADED") end
     elseif event == "PLAYER_LOGOUT" then
         inWorld = false
+        BC.LeaveParty()
         applyFree(false)
     elseif event == "PLAYER_LEAVING_WORLD" then
         inWorld = false
+        BC.LeaveParty()
         BC.Detach()
     elseif event == "PLAYER_ENTERING_WORLD" then
         inWorld = true
         queue(true)
-    elseif event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
+    elseif event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED"
+        or event == "GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED" then
         queue(true)
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if pending or BC.CastPending() then queue(true) end
+        if pending or BC.CastPending() or BC.PartyPending() then queue(true) end
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ROLES_ASSIGNED" or event == "EDIT_MODE_LAYOUTS_UPDATED" then
+        queue(false, true, true)
+    elseif event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_FOCUS_CHANGED" then
+        queue(false, true)
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         if inWorld and BC.CastingActive() then queue() end
     elseif event == "CVAR_UPDATE" then
+        if arg == "GamepadSwapTargetModifiers" or arg == "GamePadEmulateShift" or arg == "GamePadEmulateAlt"
+            or arg == "GamePadEmulateCtrl" then queue(true) end
         -- Do not enter a write loop with other targeting addons.
         if arg == match or arg == "SoftTargetEnemy" or arg == "SoftTargetWithLocked" then
             if arg == match and get(match) ~= "0" then previous = nil end

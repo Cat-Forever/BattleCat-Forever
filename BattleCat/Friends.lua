@@ -1,0 +1,369 @@
+local _, BC = ...
+local header, gate, watch, pending, resetting
+local axis = "GamePadStickAxisButtons"
+local borrowedAxis
+local speeds = { .2, .1, 1/15 }
+
+-- Only the four plain slots on the top bar. Let the client choose the bar
+-- first, so menus, RB, LT/RT and LT+RT never need rebinding or forwarding.
+-- The client sends release to the original owner, even after a mode change.
+function BC.PartyButton(pos, stance)
+    if pos > 4 then return "" end
+    return ([=[
+        if button == "LeftButton" then
+            local key = "%s%d"
+            if not down and control:GetAttribute(key) then
+                control:SetAttribute(key, nil)
+                return false
+            elseif down and control:GetAttribute("mode") == "dpad"%s then
+                control:SetAttribute(key, true)
+                control:RunAttribute("move", %d)
+                return false
+            end
+        end
+    ]=]):format(stance and "form-nav-" or "nav-", pos, stance and ' and control:GetAttribute("plainForm")' or '', pos)
+end
+
+-- One cursor for both modes. Focus is a temporary jump, not a grid cell.
+-- A manually selected living friend wins until the next navigation input.
+local recipient = [[
+    if self:GetAttribute("solo") and not PlayerInGroup() then return "player" end
+    if not self:GetAttribute("manual") and SecureCmdOptionParse("[@target,help,nodead] target") then
+        return "target"
+    end
+    if self:GetAttribute("focus") and SecureCmdOptionParse("[@focus,help] focus") then return "focus" end
+    local u = self:GetAttribute("cursor")
+    if u and SecureCmdOptionParse("[@" .. u .. ",help] yes") then return u end
+]]
+
+-- Physical button order in Forever: left=1, up=2, right=3, down=4.
+-- D-pad wraps; the stick stops at the edge. Skip vanished members while the
+-- roster cannot be rebuilt in combat. Dead friends remain eligible for rez.
+local move = [[
+    local dir = ...
+    local pad = self:GetAttribute("mode") == "dpad"
+    local side = dir == 1 or dir == 3
+    local sign = dir <= 2 and -1 or 1
+    local solo = self:GetAttribute("solo") and not PlayerInGroup()
+    local grid = solo and "solo-" or ""
+    local cols = self:GetAttribute(grid .. "columns")
+    local nextUnit, focus
+    if solo and cols == 1 and side then return end
+    if not solo and cols == 1 and side ~= (self:GetAttribute("across") == true) then
+        if not pad then return end
+        if sign > 0 then
+            nextUnit = self:GetAttribute("me")
+        elseif SecureCmdOptionParse("[@focus,help] yes") then
+            focus = not self:GetAttribute("focus")
+            nextUnit = self:GetAttribute("cursor")
+        else
+            nextUnit = self:GetAttribute("fallback")
+        end
+    else
+        local u = self:GetAttribute(grid .. "cursor")
+        local col, row = self:GetAttribute(grid .. "col-" .. u), self:GetAttribute(grid .. "row-" .. u)
+        local horizontal = side and cols > 1
+        local n = horizontal and cols or self:GetAttribute(grid .. "height-" .. col)
+        local index = horizontal and col or row
+        for i = 1, n do
+            index = index + sign
+            if index < 1 or index > n then
+                if not pad then return end
+                index = index < 1 and n or 1
+            end
+            local c = horizontal and index or col
+            local r = horizontal and min(row, self:GetAttribute(grid .. "height-" .. c)) or index
+            local cell = self:GetAttribute(grid .. "cell-" .. c .. "-" .. r)
+            if solo or SecureCmdOptionParse("[@" .. cell .. ",help] yes") then
+                nextUnit = cell
+                break
+            end
+        end
+    end
+    if nextUnit and (solo or focus or SecureCmdOptionParse("[@" .. nextUnit .. ",help] yes")) then
+        if not solo then
+            self:SetAttribute("manual", true)
+            self:SetAttribute("focus", focus)
+        end
+        self:SetAttribute(grid .. "cursor", nextUnit)
+        self:CallMethod("Paint")
+    end
+]]
+
+-- The shoulder bar rewrites or even disables its children each time it is
+-- shown. Own bindings on a secure child for exactly the lifetime of that bar.
+local chords = [[
+    for _, p in ipairs(newtable("", self:GetAttribute("modifier"))) do
+        self:SetBindingClick(true, p .. "PADDLEFT",  "BattleCatPartySwitch", "LeftButton")
+        self:SetBindingClick(true, p .. "PADDRIGHT", "BattleCatPartySwitch", "RightButton")
+        self:SetBindingClick(true, p .. "PADDUP",    "BattleCatPartySwitch", "MiddleButton")
+        self:SetBindingClick(true, p .. "PADDDOWN",  "BattleCatPartySwitch", "MiddleButton")
+    end
+]]
+local toggle = [[
+    if not down then return end
+    local h = self:GetFrameRef("owner")
+    h:CallMethod("ConsumeLB")
+    if button == "LeftButton" then h:RunAttribute("toggle", "dpad") end
+    if button == "RightButton" then h:RunAttribute("toggle", "stick") end
+]]
+local switch = [[
+    local mode = ...
+    if mode == self:GetAttribute("mode") then mode = nil end
+    self:ClearBindings()
+    if mode == "stick" then
+        for _, prefix in ipairs(newtable("", "SHIFT-", "CTRL-", "ALT-", "CTRL-SHIFT-", "ALT-SHIFT-", "ALT-CTRL-", "ALT-CTRL-SHIFT-")) do
+            self:SetBindingClick(true, prefix .. "PADRSTICKLEFT", "BattleCatPartyStep", "LeftButton")
+            self:SetBindingClick(true, prefix .. "PADRSTICKUP", "BattleCatPartyStep", "MiddleButton")
+            self:SetBindingClick(true, prefix .. "PADRSTICKRIGHT", "BattleCatPartyStep", "RightButton")
+            self:SetBindingClick(true, prefix .. "PADRSTICKDOWN", "BattleCatPartyStep", "Button4")
+        end
+    end
+    if not mode then
+        self:SetAttribute("focus", nil)
+        self:SetAttribute("manual", nil)
+    end
+    self:SetAttribute("held", 0)
+    self:SetAttribute("mode", mode)
+    self:SetAttribute("retime", true)
+    self:SetAttribute("state-pulse", 0)
+]]
+local flick = [[
+    local h = self:GetFrameRef("owner")
+    if not down or h:GetAttribute("mode") ~= "stick" then return end
+    local dir = button == "LeftButton" and 1 or button == "MiddleButton" and 2 or button == "RightButton" and 3 or 4
+    h:SetAttribute("held", 0)
+    h:RunAttribute("move", dir)
+]]
+
+-- Only a secure driver tick can adjust the shared interval. Normal never
+-- changes it. When accelerating, restore the previous value only if still ours.
+-- Leave state-pulse at 1 when idle so the callback does not run every tick.
+local pulse = [[
+    if newstate ~= 1 then return end
+    local on = self:GetAttribute("mode") == "stick"
+    if self:GetAttribute("retime") then
+        self:SetAttribute("retime", nil)
+        local rate = on and self:GetAttribute("interval") or 0.2
+        local driver = self:GetFrameRef("clock")
+        local current = driver:GetAttribute("updatetime") or 0.2
+        local mine = self:GetAttribute("borrowed")
+        if mine and mine ~= current then
+            self:SetAttribute("borrowed", nil)
+            self:SetAttribute("original", nil)
+        elseif mine ~= rate then
+            local original = self:GetAttribute("original") or current
+            if rate < 0.2 and rate < original then
+                self:SetAttribute("original", original)
+                self:SetAttribute("borrowed", rate)
+                driver:SetAttribute("updatetime", rate)
+            elseif mine then
+                driver:SetAttribute("updatetime", original)
+                self:SetAttribute("original", nil)
+                self:SetAttribute("borrowed", nil)
+            end
+        end
+    end
+    if not on then return end
+    self:SetAttribute("state-pulse", 0)
+    local state = GetGamePadState()
+    local stick = state and state.sticks and state.sticks[self:GetAttribute("right")]
+    local x, y = stick and stick.x or 0, stick and stick.y or 0
+    if x*x + y*y < 0.2 then
+        self:SetAttribute("held", 0)
+        return
+    end
+    local held = self:GetAttribute("held") + 1
+    self:SetAttribute("held", held)
+    if held < self:GetAttribute("delay") then return end
+    if abs(y) * 2 >= abs(x) then self:RunAttribute("move", y > 0 and 2 or 4) end
+    if abs(x) * 2 >= abs(y) then self:RunAttribute("move", x < 0 and 1 or 3) end
+]]
+
+local function setStick(enabled)
+    watch:SetShown(enabled)
+    local value = C_CVar.GetCVar(axis)
+    if enabled and value and value ~= "1" then
+        if pcall(C_CVar.SetTempCVar, axis, "1") then borrowedAxis = C_CVar.GetCVar(axis) == "1" end
+    elseif not enabled and borrowedAxis then
+        if value ~= "1" or pcall(C_CVar.RemoveTempCVar, axis) then borrowedAxis = nil end
+    end
+end
+
+-- Forever dispatches physical sticks, then Movement, then Camera. Wait until
+-- movement has propagated before catching the camera event for this frame.
+local function cameraFilter()
+    local pass, stop = CreateFrame("Frame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
+    for _, f in ipairs({pass, stop}) do
+        f:Hide()
+        f:SetAllPoints(UIParent)
+        f:EnableGamePadStick(true)
+        f:SetPropagateKeyboardInput(f == pass)
+    end
+    pass:SetFrameStrata("BACKGROUND")
+    stop:SetFrameStrata("TOOLTIP")
+    local moving, waiting
+    local function release()
+        moving, waiting = nil, nil
+        stop:Hide()
+    end
+    pass:SetScript("OnUpdate", release)
+    pass:SetScript("OnHide", release)
+    pass:SetScript("OnGamePadStick", function(_, name, x, y, magnitude)
+        if name == "Left" then moving = true
+        elseif name == "Right" and (magnitude or x*x + y*y) > 0 then
+            if moving then waiting = true else stop:Show() end
+        elseif name == "Movement" and waiting then stop:Show() end
+    end)
+    stop:SetScript("OnGamePadStick", function(_, name) if name == "Camera" then release() end end)
+    return pass
+end
+
+local function click(name, body)
+    local b = CreateFrame("Button", name, UIParent, "SecureHandlerClickTemplate")
+    b:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", -10, 0)
+    b:RegisterForClicks("AnyDown")
+    SecureHandlerSetFrameRef(b, "owner", header)
+    b:SetAttribute("_onclick", body)
+end
+
+function BC.PartyUnit()
+    if not header or not header:GetAttribute("mode") then return end
+    if BC.SoloSlot(header) then return "player" end
+    if not header:GetAttribute("manual") and SecureCmdOptionParse("[@target,help,nodead] target") then return "target" end
+    if header:GetAttribute("focus") and SecureCmdOptionParse("[@focus,help] focus") then return "focus" end
+    local u = header:GetAttribute("cursor")
+    if u and SecureCmdOptionParse("[@" .. u .. ",help] yes") then return u end
+end
+
+local function paint()
+    BC.DrawParty(BC.Gamepad() and header or nil, BC.PartyUnit())
+end
+
+local function build(h, lb)
+    header = h
+    -- Some hybrid ranks are classified as damage spells by the client.
+    -- Only make exceptions for direct casts with a party mode active.
+    for _, id in ipairs({
+        527, 988,                         -- Dispel Magic
+        20473, 20929, 20930, 1311606,     -- Holy Shock
+        47540, 402174, 1240720, 1316991, 1316993, 1316995, -- Penance
+        437138, 1237948, 1237949, 1237950, 1237951,        -- Revive
+    }) do header:SetAttribute("assist-" .. id, true) end
+    header.Paint = paint
+    header.ConsumeLB = function() GamepadTargetLogic:ConsumeModifier() end
+    header:SetAttribute("recipient", recipient)
+    header:SetAttribute("move", move)
+    header:SetAttribute("toggle", switch)
+    header:SetAttribute("state-pulse", 1)
+    header:SetAttribute("_onstate-pulse", pulse)
+    header:SetAttribute("_onstate-friend", [[
+        self:SetAttribute("manual", nil)
+        if self:GetAttribute("mode") then self:CallMethod("Paint") end
+    ]])
+    SecureHandlerSetFrameRef(header, "clock", SecureStateDriverManager)
+    RegisterStateDriver(header, "friend", "[@target,help,nodead] 1; 0")
+    RegisterStateDriver(header, "pulse", "1")
+    watch = cameraFilter()
+    click("BattleCatPartySwitch", toggle)
+    click("BattleCatPartyStep", flick)
+    gate = CreateFrame("Frame", nil, lb, "SecureHandlerShowHideTemplate")
+    gate:Hide()
+    gate:SetAttribute("_onshow", chords)
+    gate:SetAttribute("_onhide", [[ self:ClearBindings() ]])
+    header:HookScript("OnAttributeChanged", function(_, key, mode)
+        if key ~= "mode" then return end
+        if not resetting then BC.db.partyMode = mode or "off" end
+        setStick(mode == "stick")
+        paint()
+    end)
+end
+
+function BC.PartyPending() return pending end
+function BC.PartyStatus()
+    local mode = header and header:GetAttribute("mode")
+    local status = mode and (BC.L[mode] .. " · " .. (BC.PartyUnit() or "—")) or BC.L.castOff
+    if BC.Gamepad() and not header then status = BC.L.noBars end
+    return status .. "  /  " .. BC.L.speeds[BC.db.speed] .. (pending and " …" or "")
+end
+
+function BC.RefreshParty(roster)
+    if not header or not BC.Gamepad() then return end
+    if roster then
+        if InCombatLockdown() then
+            pending = true
+        else
+            BC.SetupSolo(header)
+            BC.SyncRoster(header)
+        end
+    end
+    paint()
+end
+
+local function shoulderModifier()
+    -- The same physical LB can also emit an emulated keyboard modifier.
+    for _, key in ipairs({"Shift", "Ctrl", "Alt"}) do
+        if C_CVar.GetCVar("GamePadEmulate" .. key) == "PADLSHOULDER" then return key:upper() .. "-" end
+    end
+end
+
+function BC.ApplyParty()
+    local pad = BC.Gamepad()
+    if InCombatLockdown() then
+        pending = true
+        if header then setStick(pad and header:GetAttribute("mode") == "stick"); paint() end
+        return
+    end
+    pending = false
+    if pad then
+        local page = GamepadMainActionBarFrame and GamepadMainActionBarFrame.PageUnit
+        local bars = page and page.actionBars
+        if not (bars and bars.topBar and GamepadTargetLogic and SecureStateDriverManager) then return end
+        local lb = C_CVar.GetCVar("GamepadSwapTargetModifiers") == "1" and bars.hostileTargetingBar or bars.friendlyTargetingBar
+        if not lb or lb:IsForbidden() then return end
+        if not header then
+            local h = BC.ConnectActions()
+            if not h then return end
+            build(h, lb)
+        end
+        if gate:GetParent() ~= lb then gate:Hide(); gate:SetParent(lb) end
+        local modifier = shoulderModifier()
+        if gate:GetAttribute("modifier") ~= modifier then gate:Hide(); gate:SetAttribute("modifier", modifier) end
+        local form = bars.stanceBar
+        local plain = form and form:GetParent() == page.TopCenteredAnchor
+        header:SetAttribute("plainForm", plain)
+        BC.CreatePartyView(bars.topBar, lb, form, plain)
+        BC.SetupSolo(header)
+        BC.SyncRoster(header)
+        local state = C_GamePad.GetDeviceMappedState()
+        local right = 2
+        for i = 1, state and state.stickCount or 0 do
+            if C_GamePad.StickIndexToConfigName(i - 1) == "Right" then right = i; break end
+        end
+        header:SetAttribute("right", right)
+        header:SetAttribute("interval", speeds[BC.db.speed])
+        header:SetAttribute("delay", BC.db.speed + 1)
+    end
+    if not header then return end
+    if not pad then BC.HideSolo(header) end
+    gate:SetShown(pad)
+    local want = pad and BC.db.partyMode ~= "off" and BC.db.partyMode or nil
+    if header:GetAttribute("mode") ~= want then
+        resetting = true
+        header:SetAttribute("desired", want)
+        header:Execute([[ self:RunAttribute("toggle", self:GetAttribute("desired")) ]])
+        resetting = nil
+    elseif want == "stick" then
+        header:SetAttribute("retime", true)
+        header:SetAttribute("state-pulse", 0)
+        setStick(true)
+    end
+    paint()
+end
+
+function BC.LeaveParty()
+    if not header then return end
+    if not InCombatLockdown() then BC.HideSolo(header) end
+    setStick(false)
+    BC.DrawParty(nil)
+end
