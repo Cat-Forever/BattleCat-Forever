@@ -113,7 +113,7 @@ fire('PLAYER_LOGIN')
 check(ns.db.size==(TEST_SIZE==40 and 40 or 46) and ns.db.spin==false and ns.db.lock,'saved settings normalized')
 check(ns.db.harmful==false and not ns.CastingActive(),'casting defaults off')
 check(ns.db.speed==2 and ns.db.partyMode=='off','fast stick, no picker on first load')
-check(ns.db.solo==false,'solo raid test defaults off')
+check(ns.db.solo==false and ns.soloSizes[ns.db.soloPreset]==10,'solo raid test defaults off with 10 players')
 local cmd=assert(SlashCmdList.BATTLECAT)
 units.target,units.softenemy=A,B
 signal('PLAYER_ENTERING_WORLD')
@@ -202,6 +202,10 @@ for _,v in ipairs(frames) do if v.kind=='CheckButton' then opt[#opt+1]=v end end
 local harmful=opt[5];check(harmful and not harmful:GetChecked(),'harmful checkbox exists and is clear')
 cmd('solo on');check(ns.db.solo and opt[6]:GetChecked(),'solo command updates canvas')
 cmd('solo off');check(not ns.db.solo and not opt[6]:GetChecked(),'disable solo test')
+cmd('solo 40');check(ns.db.solo and ns.db.soloPreset==4 and opt[6]:GetChecked(),'canvas set and enable 40')
+cmd('solo off');cmd('solo 15');check(not ns.db.solo and ns.db.soloPreset==4,'reject unsupported count')
+cmd('solo on');check(ns.db.solo and ns.db.soloPreset==4,'on restores saved count')
+cmd('solo off')
 harmful:SetChecked(true);harmful.scripts.OnClick(harmful)
 check(ns.db.harmful and not ns.CastingActive() and ns.CastStatus()==ns.L.noBars,'no bars -> safe fallback')
 cmd('harmful off');check(not ns.db.harmful and not harmful:GetChecked(),'chat cmd and panel stay in sync')
@@ -231,6 +235,7 @@ Settings=nil
 ns=loadAddon()
 fire('ADDON_LOADED','BattleCat');fire('PLAYER_LOGIN')
 check(not ns.category and seen.ADDON_LOADED,'wait for the Settings module')
+local order={}
 local rows,category,sample={}, {GetID=function() return 42 end}, object('preview')
 local layout={AddInitializer=function(self,row) self.preview=row end}
 MinimalSliderWithSteppersMixin={Label={Right=1}}
@@ -243,10 +248,15 @@ Settings={
         assert(cat==category and id:match('^BATTLECAT_') and not rows[id] and title~='')
         assert(type(default)==kind and type(get())==kind)
         local row={default=default,get=get,set=set,NotifyUpdate=function(self)self.display=get()end}
+        order[#order+1]=id
         rows[id]=row
         return row
     end,
     CreateCheckbox=function(_,row) assert(type(row.get())=='boolean');row.checkbox=true end,
+    CreateControlTextContainer=function()
+        return {Add=function(self,id,text) self[id]=text end,GetData=function(self)return self end}
+    end,
+    CreateDropdown=function(_,row,options) row.choices=options() end,
     CreateSliderOptions=function(low,high,step) return {low=low,high=high,step=step,
         SetLabelFormatter=function(self,_,format)self.format=format end} end,
     CreateSlider=function(_,row,options) row.options=options end,
@@ -265,6 +275,19 @@ for _,key in ipairs({'FREE','PREVIEW','LOCK','SPIN','HARMFUL','SOLO'}) do
 end
 local size,offset=rows.BATTLECAT_SIZE,rows.BATTLECAT_OFFSET
 local speed=rows.BATTLECAT_SPEED
+local preset=rows.BATTLECAT_SOLOPRESET
+check(order[1]=='BATTLECAT_SOLO' and order[2]=='BATTLECAT_SOLOPRESET','test controls first')
+check(preset.default==2 and #preset.choices==4,'four native dropdown choices')
+for i,count in ipairs({5,10,20,40})do
+    check(preset.choices[i]==ns.L.soloCount:format(count),'show actual size '..count)
+    preset.set(i);check(not ns.db.solo and ns.db.soloPreset==i,'choose without enabling')
+end
+rows.BATTLECAT_SOLO.set(true);preset.set(3)
+check(ns.db.solo and ns.soloSizes[ns.db.soloPreset]==20,'enable and select using native rows only')
+for i,count in ipairs({5,10,20,40})do
+    cmd('solo '..count)
+    check(preset.display==i and rows.BATTLECAT_SOLO.display,'command updates both native rows '..count)
+end
 rows.BATTLECAT_SOLO.set(true);check(ns.db.solo and rows.BATTLECAT_SOLO.get(),'solo option is saved')
 check(speed.default==2 and speed.options.high==3 and speed.options.format(2)==ns.L.speeds[2],'localized fast default')
 cmd('speed fastest');check(speed.display==3 and ns.db.speed==3,'fastest command')
@@ -278,14 +301,15 @@ combat=true;rows.BATTLECAT_HARMFUL.set(true)
 check(ns.CastPending() and not ns.CastingActive(),'controller respects combat deferral')
 combat=false;signal('PLAYER_REGEN_ENABLED');check(ns.CastingActive(),'deferred controller change applied')
 cmd('size 63');check(size.display==63,'command updates native slider')
-cmd('reset');check(size.display==46 and offset.display==22 and speed.display==2 and rows.BATTLECAT_SOLO.display==false and rows.BATTLECAT_HARMFUL.display==false
+cmd('reset');check(size.display==46 and offset.display==22 and speed.display==2 and preset.display==2 and rows.BATTLECAT_SOLO.display==false and rows.BATTLECAT_HARMFUL.display==false
     and not ns.CastingActive() and marker:IsVisible(),'reset synchronizes native rows, sample and casting')
 BattleCatSettings={speed=1,partyMode='stick'}
 ns=loadAddon();fire('ADDON_LOADED','BattleCat')
 check(ns.db.speed==2 and ns.db.partyMode=='stick','upgrade saved normal without changing mode')
-SlashCmdList.BATTLECAT('speed normal')
+SlashCmdList.BATTLECAT('speed normal');SlashCmdList.BATTLECAT('solo 20')
 ns=loadAddon();fire('ADDON_LOADED','BattleCat')
 check(ns.db.speed==1,'normal chosen after upgrade survives reload')
+check(ns.db.solo and ns.db.soloPreset==3,'solo count survives reload')
 BattleCatSettings={speed=3}
 ns=loadAddon();fire('ADDON_LOADED','BattleCat')
 check(ns.db.speed==3,'preserve saved fastest')

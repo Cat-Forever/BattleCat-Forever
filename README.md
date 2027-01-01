@@ -2,9 +2,9 @@
 
 # BattleCat
 
-《魔兽世界：无限》的手柄选目标插件。**金色实心倒三角**标出锁定的敌人，**蓝色空心倒三角**标出候选敌人。用右摇杆或方向键选择友方时，**薄荷绿边框**标出治疗对象，不用放开敌人。
+《魔兽世界：无限》的手柄选目标插件。**金色实心倒三角**标出锁定的敌人，**蓝色空心倒三角**标出候选敌人。用右摇杆或方向键选择友方时，**薄荷绿实线框和金色指针**标出治疗对象，不用放开敌人。
 
-**v1.2.7** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
+**v1.2.20** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
 
 ![BattleCat 姓名板标记动效示意](Preview.gif)
 
@@ -28,23 +28,26 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 
 ## 友方软目标
 
-在原生手柄界面，按住 **LB** 再按方向键。两个模式默认关闭，选择会按账号保存。再次按同一组合键关闭，按另一组直接切换。安装完成后战斗中也能切换；如果在战斗中重载插件，需要先脱战一次。
+在原生手柄界面，按住 **LB** 或 **RB** 再按方向键。两个模式默认关闭，选择会按账号保存。再次按同一组合键关闭，按另一组直接切换。安装完成后战斗中也能切换；如果在战斗中重载插件，需要先脱战一次。
 
 | 组合键 | 功能 |
 | --- | --- |
-| LB + ↑ / ↓ | 屏蔽原生动作，暂时留空。 |
+| LB + ↑ / RB + ↑ | **直接锁定**上一位 / 下一位队员，首尾循环。无需开启模式，会替换当前目标。多列团队在当前列内循环。未组队时两键留空。 |
+| LB + ↓ | 保留空槽。 |
 | LB + → | **治疗摇杆**：直接拨右摇杆选人，无需额外按键。轻拨走一格，持续推动连续移动，到边缘停下，松手保留选择。左摇杆照常走路，关闭后右摇杆恢复镜头控制。 |
 | LB + ← | **队伍方向键**：松开 LB，用无修饰十字键选人。LT、RT、LT + RT 层仍是原动作。 |
 
-- **小队 2+2**：竖排时 ↑ ↓ 循环、← 焦点、→ 自己；横排时 ← → 循环、↑ 焦点、↓ 自己。再按焦点可回到之前的队员。没有友方焦点时优先跳到坦克，其次为首位其他队员。多列团队中上下在列内移动、左右换列。以原生框体布局为准，无法读取位置时按队伍顺序或团队小组排列；战斗中的布局变动脱战后更新。没有第二套共享快捷键。
-- **软选择，不换锁定**：方向键上方显示模式和选中的名字。按下原生动作条上的直接治疗、增益、驱散或复活法术时才临时传入该单位。已手动锁定的存活友方优先，直到你再次移动选择。不会执行选中、清除目标或自动施法。明确的单位、自我或焦点施法键优先；不接管宏、物品或蓄力技能。纯敌对技能不使用友方选择，两个友方模式也不依赖「独立软目标」或敌对施法开关。
+- **小队 2+2**：竖排时 ↑ ↓ 循环、← 焦点、→ 自己；横排时 ← → 循环、↑ 焦点、↓ 自己。自己键和焦点键分别显示对应的方形头像；没有友方焦点时，焦点键显示准星。再按焦点可回到之前的队员。没有友方焦点时优先跳到坦克，其次为首位其他队员。多列团队中上下在列内移动、左右换列。以原生框体布局为准，无法读取位置时按队伍顺序或团队小组排列；战斗中的布局变动脱战后更新。
+- **软选择，不换锁定**：两个软目标模式用选中框和指针跟随队员，团队和紧凑小队框住整个成员格，带头像的框体只框住名字、生命条和资源条，不含圆形头像。目标或焦点没有资源时仍框到原生信息栏底部。测试框体、选中框和游标使用 `MEDIUM` 层级，游标位于测试框体上方。金色导航箭头旁显示十字键或右摇杆图标，图标上下各有一个方向提示。未开启模式时，直接锁定队员只显示箭头和选中框。按下原生动作条上的直接治疗、增益、驱散或复活法术时才临时传入该单位。已手动锁定的存活友方优先，直到你再次移动选择。不会执行选中、清除目标或自动施法。明确的单位、自我或焦点施法键优先；不接管宏、物品或蓄力技能。纯敌对技能不使用友方选择，两个友方模式也不依赖「独立软目标」或敌对施法开关。
 - **速度**：`/bcat` →「治疗摇杆速度」，普通、快（Fast，默认）、最快，持续推动时约 5、10、15 步/秒。首次升级到 1.2.6 时，旧版保存的普通档会切换为快，之后手动改回普通会保留。战斗中修改速度或重置设置会等到脱战再应用。治疗摇杆临时启用右摇杆方向按键；加速档会缩短客户端共享安全状态驱动的刷新间隔，退出或切回普通时归还。
 
 ### 单人测试团队框体
 
-在原生手柄界面输入 `/bcat solo on`，或在 `/bcat` 勾选「单人测试团队框体」。插件会在屏幕正中央显示 **10 个暴雪原生团队成员框体**，使用 `CompactRaidGroupTemplate` / `CompactRaidGroupUnitFrameTemplate` 和 `DefaultCompactUnitFrameSetup`，每个成员的单位都是 `player`。布局跟随游戏的分组、排列方向、每行人数和框体尺寸设置。游戏的团队容器在单人时会自动隐藏，所以测试框体使用独立的显示父框架，不占用真实团队的成员池，也不改写编辑模式设置。
+用手柄打开 **游戏菜单 → 选项 → 插件 → BattleCat**，按 **A** 进入右侧设置。在预览下方勾选「单人测试团队框体」，下一行「测试人数」用十字键左右切换，或按 **A** 展开选择 **5、10、20 或 40 人**（默认 10 人）。人数会保存，战斗中修改将在脱战后生效。插件在屏幕正中央显示相应数量的暴雪原生团队成员框体，使用 `CompactRaidGroupTemplate` / `CompactRaidGroupUnitFrameTemplate` 和 `DefaultCompactUnitFrameSetup`，每个成员的单位都是 `player`。布局跟随游戏的分组、排列方向、每行人数和框体尺寸设置；超出屏幕时只缩小测试框体。游戏的团队容器在单人时会自动隐藏，所以测试框体使用独立的显示父框架，不占用真实团队的成员池，也不改写编辑模式设置。
 
-按 **LB + ←** 开启方向键选人，或按 **LB + →** 开启治疗摇杆。方向键可循环，摇杆在边缘停下。绿色边框标示当前成员，方向键上方显示序号，软目标始终是自己。入队或进入编辑模式时自动隐藏，单人时恢复。默认关闭，战斗中更改开关会等到脱战生效。
+**5 人测试**模拟小队，第一格代表自己，第二格代表焦点。方向键模式下竖排左键跳到第二格（再按返回）、右键回到第一格；横排改为上、下。没有友方焦点时用准星代替焦点头像。10、20 和 40 人仍按团队网格导航。
+
+按 **LB + ←** 开启方向键选人，或按 **LB + →** 开启治疗摇杆。方向键可循环，摇杆在边缘停下。光标指向当前成员，软目标始终是自己。入队或进入编辑模式时自动隐藏，单人时恢复。默认关闭，战斗中更改开关会等到脱战生效。
 
 单人测试使用原生模板和布局，但不调用真实团队的整套刷新逻辑。客户端不允许插件判断 `UnitInRange` 返回的受限布尔值。测试框体将生命值和资源值直接传给原生进度条，不判断距离、不计算治疗预测。真实队伍的显示和更新仍由游戏处理。
 
@@ -72,7 +75,8 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 | `/bcat spin on` / `off` | 开关两枚箭头的动画。 |
 | `/bcat harmful on` / `off` | 开关敌对技能软目标施法。默认关闭。 |
 | `/bcat speed normal` / `fast` / `fastest` | 调整治疗摇杆连续移动速度，默认 `fast`。 |
-| `/bcat solo on` / `off` | 开关单人测试团队框体，不会切换选人模式。 |
+| `/bcat solo on` / `off` | 开关单人测试团队框体，保留上次人数，不会切换选人模式。 |
+| `/bcat solo 5` / `10` / `20` / `40` | 设置测试人数并开启单人测试。 |
 | `/bcat size 46` | 锁定标记大小（16–64）；蓝色提示约为其 83%。 |
 | `/bcat offset 22` | 从血条顶边向上偏移（-12–80），可避开其他姓名板图标。 |
 | `/bcat reset` | 恢复 BattleCat 默认设置。 |
@@ -91,14 +95,13 @@ BattleCat is a standalone gamepad targeting addon for WoW: Forever. It marks you
 1. Exit the game and extract the [main branch ZIP](https://github.com/Cat-Forever/BattleCat-Forever/archive/refs/heads/main.zip). Copy only the inner `BattleCat` folder to `_forever_/Interface/AddOns/`.
 2. Enable BattleCat, the native gamepad interface and enemy nameplates. Under **Game Menu → Options → AddOns**, select **BattleCat** with the D-pad and press **A** to focus the right pane. Use A for toggles and left/right for sliders. `/bcat` opens the same page.
 3. **Harmful-only soft casting is off by default.** If enabled, pressing an eligible hostile spell on the native gamepad bars prioritizes a living hostile under the reticle, then the soft enemy, then normal targeting. It does not cast automatically, retry a failed cast, or change heals or macros. Use `/bcat status` to check the active settings. Combat-restricted changes take effect after combat.
-4. **Friendly soft targeting:** LB + Right toggles Healing Stick; LB + Left toggles Party D-Pad. LB + Up/Down are reserved. Flick or hold the right stick, or navigate with the plain D-pad. For a vertical party, Left jumps to focus and Right to self. In a horizontal party these move to Up and Down. Direct helpful spells use the selection without replacing your target. `/bcat speed normal|fast|fastest` adjusts stick repeat speed (default: Fast).
+4. **Friendly soft targeting:** LB + Right toggles Healing Stick; LB + Left toggles Party D-Pad. LB + Up / RB + Up directly target the previous / next group member without enabling either mode. Both are empty while solo. LB + Down stays empty. Flick or hold the right stick, or navigate with the plain D-pad. For a vertical party, Left jumps to focus and Right to self. In a horizontal party these move to Up and Down. Direct helpful spells use the selection without replacing your target. `/bcat speed normal|fast|fastest` adjusts stick repeat speed (default: Fast).
 
-5. Use `/bcat solo on` to practice on ten native Blizzard raid unit frames bound to `player`. They use your raid layout settings and hide in groups or Edit Mode. Turn them off with `/bcat solo off`.
+5. Enable **Solo raid test** under the preview. On **Test raid size**, press left/right or A to select 5, 10, 20 or 40 native raid frames bound to `player` (default 10). They use your raid layout settings and hide in groups or Edit Mode.
 
 ## 美术与开发
 
 - 运行插件无需 Python。仓库已包含完整贴图。银渐层抱剑图标由 [ChatCat](https://github.com/Cat-Forever/ChatCat-Forever) 系列图标改绘，两个三角标记及动画由几何公式生成，不包含 Controller Forever 的代码或素材。
 - 如需重新生成素材，请安装 Pillow、NumPy。`python tools/paint_icon.py <ChatCat.png路径>` 重绘图标；`python tools/markers.py` 生成两套 128 帧动画贴图；`python tools/preview.py` 生成示意图（需要 Windows 微软雅黑）。
-- `python tools/party.py` 用几何图形绘制友方选择图标，输出 `Party.tga`，不需要任何输入素材。
-- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.2.7.zip`。打包只使用 Python 标准库。
+- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.2.20.zip`。打包只使用 Python 标准库。
 - 离线测试使用 Lua 5.1：`lua tests/battlecat.lua`、`lua tests/casting.lua` 和 `lua tests/friends.lua`。可选：将 `FOREVER_UI` 指向本地解出的客户端 UI 目录 `Interface/AddOns`，让施法和友方测试加载原生 `SecureTemplates.lua`，友方测试还会加载 `SecureHandlers.lua` 和 `SecureStateDriver.lua`。离线模拟不能替代游戏实测。

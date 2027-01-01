@@ -1,4 +1,7 @@
 local _, BC = ...
+-- Native unit buttons already sit below MEDIUM. Keep our decorations at
+-- the base of this stratum instead of copying TargetFrame's high level.
+local PARTY_STRATA, PREVIEW_LEVEL, HINT_LEVEL = "MEDIUM", 1, 2
 
 -- Read only the native group frames. Coordinates and GUIDs can be restricted;
 -- neither a player's name nor a hidden frame is a safe way to identify a unit.
@@ -11,7 +14,7 @@ local function visible(frame)
 end
 
 local function members(raid)
-    local frames = {}
+    local frames, compact = {}, raid or visible(CompactPartyFrame)
     local function add(frame)
         if not visible(frame) then return end
         local unit = readable(frame.unit) or readable(frame.displayedUnit)
@@ -19,12 +22,12 @@ local function members(raid)
     end
     if raid then
         if visible(CompactRaidFrameContainer) then CompactRaidFrameContainer:ApplyToFrames("all", add) end
-    elseif visible(CompactPartyFrame) then
+    elseif compact then
         for _, frame in ipairs(CompactPartyFrame.memberUnitFrames) do add(frame) end
     elseif PartyFrame then
         for i = 1, 4 do add(PartyFrame["MemberFrame" .. i]) end
     end
-    return frames
+    return frames, compact
 end
 
 local function position(frame)
@@ -77,7 +80,7 @@ local function columns(list, raid)
 end
 
 -- Each grid has its own cursor. The live one uses unit tokens; the test
--- grid uses slot numbers so ten copies of player are ten distinct stops.
+-- grid uses slot numbers so every copy of player is a distinct stop.
 local function writeGrid(h, prefix, grid)
     for c, col in ipairs(grid) do
         h:SetAttribute(prefix .. "height-" .. c, #col)
@@ -90,11 +93,11 @@ local function writeGrid(h, prefix, grid)
     h:SetAttribute(prefix .. "columns", #grid)
 end
 
-local guids, frames = {}, {}
+local guids, frames, compact = {}, {}, false
 function BC.SyncRoster(h)
     local raid, list = IsInRaid(), {}
-    local ok, found = pcall(members, raid)
-    frames = ok and found or {}
+    local ok, found, isCompact = pcall(members, raid)
+    frames, compact = ok and found or {}, isCompact
     local old, player = guids[h:GetAttribute("cursor")], readable(UnitGUID("player"))
     local keep, tank, other, me
     guids = {}
@@ -104,7 +107,7 @@ function BC.SyncRoster(h)
         local group
         if raid then group = readable(select(3, GetRaidRosterInfo(i))) end
         list[#list + 1] = {unit=u, id=i, x=measured and x, y=y, group=group or math.ceil(i/5)}
-        guids[u] = readable(UnitGUID(u))
+        guids[u] = readable(UnitGUID(u)) or false -- retain tokens even when GUIDs are restricted
         if old and guids[u] == old then keep = u end
         if u == "player" or (player and guids[u] == player) or readable(UnitIsUnit(u, "player")) then
             me = u
@@ -116,6 +119,7 @@ function BC.SyncRoster(h)
     if #list == 0 then list[1] = {unit="player", id=0} end
     local grid, across = columns(list, raid)
     writeGrid(h, "", grid)
+    h:SetAttribute("roster", raid and "raid" or IsInGroup() and "party" or nil)
     h:SetAttribute("across", across)
     h:SetAttribute("fallback", tank or other)
     h:SetAttribute("me", me)
@@ -126,6 +130,7 @@ end
 -- and Edit Mode, and reclaims its buttons whenever the roster changes. Use
 -- Blizzard's actual group / unit templates and setup on a separate visibility
 -- parent centered on the screen, without modifying the live raid layout.
+BC.soloSizes = {5, 10, 20, 40}
 local solo, soloFrames = nil, {}
 local groups, combined = {}, {}
 
@@ -186,7 +191,7 @@ local function setupMember(frame)
 end
 
 -- The status bars accept secret values directly. Never inspect them or read
--- them back. One event listener serves all ten native unit buttons.
+-- them back. One event listener serves all preview buttons.
 local function updateSoloValues(_, event)
     if not solo:IsVisible() then return end
     if not event or event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
@@ -210,6 +215,7 @@ function BC.HideSolo(h)
     if not solo or (#soloFrames == 0 and not h:GetAttribute("solo")) then return end
     if h:GetAttribute("solo") then UnregisterStateDriver(solo, "visibility") end
     h:SetAttribute("solo", nil)
+    h:SetAttribute("solo-return", nil)
     solo:Hide()
     solo:UnregisterAllEvents()
     for _, frame in ipairs(soloFrames) do
@@ -227,30 +233,39 @@ local function layoutSolo(h, container, separate)
     if not solo then
         solo = CreateFrame("Frame", "BattleCatSoloRaid", UIParent, "SecureHandlerBaseTemplate")
         solo:Hide()
+        solo:SetFrameStrata(PARTY_STRATA)
+        solo:SetFrameLevel(PREVIEW_LEVEL)
         solo:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         solo:SetScript("OnEvent", updateSoloValues)
         solo:SetScript("OnShow", function() updateSoloValues() end)
         FlowContainer_Initialize(solo)
     end
-    if solo.separate ~= separate then BC.HideSolo(h) end
+    local count = BC.soloSizes[BC.db.soloPreset]
+    -- Release old units before shrinking; keep cached buttons for reuse.
+    if solo.separate ~= separate or #soloFrames ~= count then BC.HideSolo(h) end
     solo.separate = separate
     local horizontal = container.flowOrientation == "horizontal"
     if separate then
         horizontal = EditModeManagerFrame:ShouldRaidFrameUseHorizontalRaidGroups(CompactRaidGroupTypeEnum.Raid)
     end
-    local length = separate and 5 or math.max(1, container.flowMaxPerLine or 5)
+    -- Five is a single party line, even if the raid grid wraps before five.
+    local length = (separate or count == 5) and 5 or math.max(1, container.flowMaxPerLine or 5)
     local grid = {}
     FlowContainer_PauseUpdates(solo)
     FlowContainer_RemoveAllObjects(solo)
     FlowContainer_SetOrientation(solo, horizontal and "horizontal" or "vertical")
     FlowContainer_SetMaxPerLine(solo, length)
     solo:SetClampedToScreen(false)
-    solo:SetSize(3000, 3000) -- size for flow, then shrink to the native bounds
-    for i = 1, 10 do
+    solo:SetScale(1)
+    for i = 1, count do
         local group = separate and raidGroup(math.ceil(i / 5))
         local frame = group and group.memberUnitFrames[(i-1) % 5 + 1] or raidMember(i)
         soloFrames[i] = frame
         setupMember(frame)
+        if i == 1 then
+            -- Prevent an extra pixel-based wrap in wide, ungrouped layouts.
+            solo:SetSize(frame:GetWidth() * count + 1, frame:GetHeight() * count + 1)
+        end
         if not group then
             FlowContainer_AddObject(solo, frame)
         elseif i % 5 == 0 then
@@ -263,10 +278,14 @@ local function layoutSolo(h, container, separate)
         table.insert(grid[col], {unit=i})
     end
     FlowContainer_ResumeUpdates(solo)
-    solo:SetSize(FlowContainer_GetUsedBounds(solo))
+    local width, height = FlowContainer_GetUsedBounds(solo)
+    solo:SetSize(width, height)
+    solo:SetScale(math.min(1, UIParent:GetWidth() * .9 / width, UIParent:GetHeight() * .9 / height))
     solo:SetClampedToScreen(true)
     writeGrid(h, "solo-", grid)
-    if not h:GetAttribute("solo-cursor") then h:SetAttribute("solo-cursor", 1) end
+    h:SetAttribute("solo-party", count == 5)
+    h:SetAttribute("solo-across", count == 5 and horizontal)
+    h:SetAttribute("solo-cursor", math.min(h:GetAttribute("solo-cursor") or 1, count))
     if not h:GetAttribute("solo") then
         for _, event in ipairs({"UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER"}) do
             solo:RegisterUnitEvent(event, "player")
@@ -301,41 +320,145 @@ function BC.SoloSlot(h)
     end
 end
 
--- All artwork is decorative. Do not reparent, hide or restyle a protected
--- button/portrait, even when we are covering its old shortcut icon.
-local function overlay(parent, anchor)
-    local f = CreateFrame("Frame", nil, parent)
+-- Match the left quad of GamepadActionBarButtonTemplate. The art is a
+-- sibling of the button so a disabled LB shortcut can still show a mode.
+local directions = {"left", "up", "right", "down"}
+local border = "gamepad-actionbar-squareslot-border-"
+local function overlay(bar, i, role)
+    local button = bar.actionButtons[i]
+    local f = CreateFrame("Frame", nil, bar)
     f:EnableMouse(false)
-    f:SetFrameLevel(anchor:GetFrameLevel() + 12)
-    f:SetAllPoints(anchor)
+    f:SetFrameLevel(button:GetFrameLevel() + 12)
+    f:SetAllPoints(button)
+    local mask = f:CreateMaskTexture()
+    mask:SetAtlas("SquareMask", false, nil, nil, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetPoint("TOPLEFT", 3, -3)
+    mask:SetPoint("BOTTOMRIGHT", -3, 3)
+    local base = f:CreateTexture(nil, "BACKGROUND")
+    base:SetAllPoints()
+    base:SetColorTexture(0, 0, 0, 1)
+    base:AddMaskTexture(mask)
     f.icon = f:CreateTexture(nil, "ARTWORK")
-    f.icon:SetAllPoints()
-    f.icon:SetTexture(BC.path .. "Party.tga")
+    -- Inset only the four navigation arrows, not the slot art or shoulder shortcuts.
+    if role == "navigation" then
+        f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 3, -3)
+        f.icon:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 3)
+        -- Keep portraits separate from arrow atlases (different texture UVs).
+        f.portrait = f:CreateTexture(nil, "ARTWORK")
+        f.portrait:SetAllPoints()
+        f.portrait:AddMaskTexture(mask)
+        if i <= 2 then
+            f.reticle = f:CreateTexture(nil, "OVERLAY", nil, 1)
+            f.reticle:SetAtlas("gamepad-reticletargeting-indicator-x1")
+            f.reticle:SetAllPoints(f.icon)
+        end
+    else
+        f.icon:SetAllPoints()
+    end
+    f.icon:AddMaskTexture(mask)
+    f.rim = f:CreateTexture(nil, "OVERLAY")
+    f.rim:SetAllPoints()
+    f.rim:SetAtlas(border .. "normal")
+    if role == "switch" then
+        f.checked = f:CreateTexture(nil, "OVERLAY", nil, 1)
+        f.checked:SetAtlas(border .. "selected")
+        f.checked:SetPoint("TOPLEFT", -4, 4)
+        f.checked:SetPoint("BOTTOMRIGHT", 4, -4)
+    else
+        f.icon:SetAtlas("gamepad-targeting-" .. directions[i])
+    end
     return f
 end
 
--- Atlas: modes, focus, self, four compass directions (left, up, right, down).
-local function glyph(frame, cell, active)
-    local tile = cell - 1
-    local x, y = tile % 4 / 4, math.floor(tile / 4) / 4
-    frame.icon:SetTexCoord(x, x + .25, y, y + .25)
-    frame.icon:SetVertexColor(active and 1 or .68, active and 1 or .76, active and 1 or .82)
-end
-
-local function cluster(bar)
+local pressRims = {}
+local function cluster(bar, prefix)
     local group = {}
-    for i = 1, 4 do group[i] = overlay(bar, bar.actionButtons[i]) end
+    for i = 1, 4 do
+        group[i] = overlay(bar, i, "navigation")
+        pressRims[prefix .. i] = group[i].rim
+    end
     return group
 end
 
-local ring, tag, keys, formKeys, switches
+-- Match the live line and the five-member practice shortcuts in Friends.move.
+local function drawKeys(group, show, focusKey, selfKey, hasFocus)
+    for i, key in ipairs(group) do
+        key:SetShown(show)
+        if show then
+            local focus = i == focusKey
+            local unit = i == selfKey and "player" or (focus and hasFocus and "focus")
+            key.icon:SetShown(not focus and i ~= selfKey)
+            key.portrait:SetShown(not not unit)
+            -- Disable the round portrait mask; keep only the native square slot.
+            if unit then SetPortraitTexture(key.portrait, unit, true) end
+            if key.reticle then key.reticle:SetShown(focus and not unit) end
+        end
+    end
+end
+
+function BC.PartyPress(key, down)
+    local rim = pressRims[key]
+    if rim then rim:SetAtlas(border .. (down and "pressed" or "normal")) end
+end
+
+-- Keep the real empty SlotArt. Only suppress the shortcut/portrait regions
+-- that the two native shoulder bars repaint on top of it.
+local function shoulder(bar, left)
+    local group = {up=overlay(bar, 2, "quick"), muted={}}
+    if left then
+        group.left = overlay(bar, 1, "switch")
+        group.right = overlay(bar, 3, "switch")
+    else
+        group.up.icon:SetAtlas("gamepad-targeting-down")
+    end
+    for i = 2, left and 4 or 2, 2 do
+        local button = bar.actionButtons[i]
+        for _, key in ipairs({"SpecialActionIcon", "IconOverlay"}) do
+            local texture = button[key]
+            if texture then group.muted[texture] = false end
+        end
+    end
+    return group
+end
+
+local function showShoulder(group, show, grouped)
+    group.up:SetShown(show and grouped or false)
+    if group.shown == show then return end
+    group.shown = show
+    if group.left then
+        group.left:SetShown(show)
+        group.right:SetShown(show)
+    end
+    for texture, alpha in pairs(group.muted) do
+        if show then
+            group.muted[texture] = texture:GetAlpha()
+            texture:SetAlpha(0)
+        elseif alpha then
+            texture:SetAlpha(alpha)
+        end
+    end
+end
+
+local cursor, keys, formKeys, switches, nextKey
 local clusters = {}
-local function makeRing()
-    ring = CreateFrame("Frame", nil, UIParent)
-    ring:EnableMouse(false)
-    ring:SetFrameStrata("HIGH")
+
+local function directionHint(f, up)
+    local hint = f:CreateTexture(nil, "OVERLAY", nil, 2)
+    hint:SetTexture([[Interface\Common\ReputationStar]])
+    hint:SetTexCoord(.5, 1, up and .5 or 1, up and 1 or .5)
+    hint:SetSize(14, 14)
+    hint:SetPoint("CENTER", f.prompt, up and "TOP" or "BOTTOM", 0, up and 2 or -2)
+    return hint
+end
+
+local function makeCursor()
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:Hide()
+    f:EnableMouse(false)
+    f:SetFrameStrata(PARTY_STRATA)
+    f:SetFrameLevel(HINT_LEVEL)
     for _, edge in ipairs({"TOP", "BOTTOM", "LEFT", "RIGHT"}) do
-        local line = ring:CreateTexture(nil, "OVERLAY")
+        local line = f:CreateTexture(nil, "ARTWORK")
         line:SetColorTexture(.25, 1, .72, 1)
         if edge == "TOP" or edge == "BOTTOM" then
             line:SetHeight(2)
@@ -347,80 +470,176 @@ local function makeRing()
             line:SetPoint("BOTTOM" .. edge)
         end
     end
+    f.tip = f:CreateTexture(nil, "OVERLAY", nil, 2)
+    f.tip:SetAtlas("Navigation-Tracked-Arrow")
+    f.tip:SetSize(22, 18)
+    f.prompt = f:CreateTexture(nil, "OVERLAY", nil, 1)
+    f.prompt:SetSize(30, 30)
+    f.up, f.down = directionHint(f, true), directionHint(f, false)
+    f:SetScript("OnHide", function(self)
+        self:SetScript("OnUpdate", nil)
+        self.last = nil
+    end)
+    return f
 end
 
-function BC.CreatePartyView(top, lb, form, plain)
+-- The selection and button prompt snap immediately. Only the gold arrow
+-- turns with travel, then eases back to point diagonally into the frame.
+local function settle(self, dt)
+    self.elapsed = self.elapsed + dt
+    local t = math.min(1, self.elapsed / .20)
+    self.tip:SetRotation(self.rest + self.turn * (1 - t) ^ 2)
+    if t == 1 then self:SetScript("OnUpdate", nil) end
+end
+
+local function pointCursor(frame, mode, col, cols, across, portraitRight)
+    cursor.prompt:SetShown(mode ~= nil)
+    cursor.up:SetShown(mode ~= nil)
+    cursor.down:SetShown(mode ~= nil)
+    if mode then cursor.prompt:SetAtlas(switches.icons[mode]) end
+    -- Put the prompt outside the grid where possible. Mirror the pair on
+    -- the first column, and tuck it inside a middle cell, off its neighbour.
+    local left = portraitRight or (cols > 1 and col == 1)
+    local rest = left and -math.pi / 4 or math.pi / 4
+    cursor.tip:ClearAllPoints()
+    if across then
+        cursor.tip:SetPoint("CENTER", cursor, "BOTTOM", 0, 1)
+    elseif col > 1 and col < cols then
+        cursor.tip:SetPoint("CENTER", cursor, "RIGHT", -36, 8)
+    else
+        cursor.tip:SetPoint("CENTER", cursor, left and "LEFT" or "RIGHT", 0, 8)
+    end
+    cursor.prompt:ClearAllPoints()
+    cursor.prompt:SetPoint("CENTER", cursor.tip, "CENTER", left and -19 or 19, across and -19 or -8)
+    if frame == cursor.last and rest == cursor.rest then return end
+    cursor.rest = rest
+    cursor:SetScript("OnUpdate", nil)
+    cursor.tip:SetRotation(rest)
+    -- Restricted or unavailable coordinates only disable the turn effect.
+    local ok, x, y = pcall(position, frame)
+    if ok and x and cursor.last and cursor.x then
+        local dx, dy = x - cursor.x, y - cursor.y
+        if dx ~= 0 or dy ~= 0 then
+            local heading = math.abs(dx) > math.abs(dy) and (dx > 0 and -math.pi / 2 or math.pi / 2)
+                or (dy > 0 and 0 or math.pi)
+            cursor.turn = (heading - rest + math.pi) % (2 * math.pi) - math.pi
+            cursor.elapsed = 0
+            settle(cursor, 0)
+            cursor:SetScript("OnUpdate", settle)
+        end
+    end
+    cursor.last, cursor.x, cursor.y = frame, ok and x, y
+end
+
+function BC.CreatePartyView(top, lb, rb, form, plain)
     if not keys then
-        keys = cluster(top)
-        makeRing()
-        local up = top.actionButtons[2]
-        tag = CreateFrame("Frame", nil, GamepadMainActionBarFrame)
-        tag:EnableMouse(false)
-        tag:SetFrameLevel(up:GetFrameLevel() + 16)
-        tag:SetSize(146, 26)
-        tag:SetPoint("BOTTOM", up, "TOP", 0, 6)
-        local bg = tag:CreateTexture(nil, "BACKGROUND")
-        bg:SetColorTexture(.018, .06, .09, .92)
-        bg:SetAllPoints()
-        tag.badge = overlay(tag, tag)
-        tag.badge:ClearAllPoints()
-        tag.badge:SetSize(24, 24)
-        tag.badge:SetPoint("LEFT", 2, 0)
-        tag.text = tag:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        tag.text:SetPoint("LEFT", 28, 0)
-        tag.text:SetWidth(114)
-        tag.text:SetWordWrap(false)
-        tag.text:SetTextColor(.45, 1, .8)
+        keys = cluster(top, "nav-")
+        cursor = makeCursor()
     end
-    if not switches or switches ~= clusters[lb] then
-        if switches then for _, f in ipairs(switches) do f:Hide() end end
-        clusters[lb] = clusters[lb] or cluster(lb)
-        switches = clusters[lb]
+    if not clusters[lb] then
+        clusters[lb] = {shoulder(lb, true), shoulder(rb, false)}
     end
-    if plain and not formKeys then formKeys = cluster(form) end
+    if switches ~= clusters[lb][1] then
+        if switches then showShoulder(switches, false); showShoulder(nextKey, false) end
+        switches, nextKey = clusters[lb][1], clusters[lb][2]
+    end
+    if plain and not formKeys then formKeys = cluster(form, "form-nav-") end
+    local icons = InputIconTextureSetUtility.GetNormalActiveInputIconButtonTexture
+    switches.icons = {dpad=icons(GAMEPAD_DPAD), stick=icons(GAMEPAD_STICK_RIGHT)}
+    switches.left.icon:SetAtlas(switches.icons.dpad)
+    switches.right.icon:SetAtlas(switches.icons.stick)
 end
 
 local function findFrame(unit)
-    if visible(frames[unit]) then return frames[unit] end
+    if visible(frames[unit]) then return frames[unit], unit end
     for token, f in pairs(frames) do
-        if visible(f) and readable(UnitIsUnit(token, unit)) then return f end
+        if visible(f) and readable(UnitIsUnit(token, unit)) then return f, token end
     end
     if readable(UnitIsUnit("player", unit)) then return PlayerFrame end
     if unit == "focus" then return FocusFrame end
     if unit == "target" then return TargetFrame end
 end
 
+-- Compact members get the original two-pixel outline outside the cell.
+-- Portrait frames use just the rectangular name / health / power stack.
+local function outline(frame, whole, portraitRight)
+    if whole then
+        cursor:SetPoint("TOPLEFT", frame, "TOPLEFT", -2, 2)
+        cursor:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 2, -2)
+        return true
+    end
+    local container = frame.HealthBarContainer or frame.HealthBarsContainer
+    local health = frame.healthbar or (container and container.HealthBar) or frame.healthBar
+    if not visible(health) then return false end
+    -- Target and focus hide the power widget without removing its slot.
+    -- Anchoring to the hidden region keeps the native bottom edge and scale.
+    local power = frame.manabar or frame.ManaBar
+    local bottom = health
+    if power and not power:IsForbidden() and (portraitRight or power:IsVisible()) then bottom = power end
+    local name = frame.name or frame.Name
+    local portrait = frame.portrait or frame.Portrait
+    local pixel = PixelUtil.GetPixelToUIUnitFactor() / UIParent:GetEffectiveScale()
+    local topInset = frame == FocusFrame and 4 + pixel or 4
+    cursor:SetPoint("TOP", name and name:IsVisible() and name or health, "TOP", 0, topInset)
+    -- If a replacement template omits the widget, its standard slot ends
+    -- nine units below the health bar (20 high, y +3; power y -1, 10 high).
+    local bottomInset = portraitRight and bottom == health and -12 or -3
+    cursor:SetPoint("BOTTOM", bottom, "BOTTOM", 0, bottomInset)
+    local inner = portraitRight and "RIGHT" or "LEFT"
+    local outer = portraitRight and "LEFT" or "RIGHT"
+    if portrait and portrait:IsVisible() then
+        cursor:SetPoint(inner, portrait, outer, frame == PlayerFrame and pixel or 0, 0)
+    else
+        cursor:SetPoint(inner, health, inner, portraitRight and 2 or -2, 0)
+    end
+    -- Target and focus power bars extend left under their native mask.
+    -- Follow the visible health edge, even when the power bar is hidden.
+    if portraitRight then
+        cursor:SetPoint("LEFT", health, "LEFT", 0, 0)
+    else
+        cursor:SetPoint("RIGHT", bottom, "RIGHT", 3, 0)
+    end
+    return true
+end
+
+function BC.GroupTarget(h)
+    if not IsInGroup() or not SecureCmdOptionParse("[@target,help] yes") then return end
+    local quick = h:GetAttribute("quick")
+    if quick and readable(UnitIsUnit(quick, "target")) then return quick end
+    for token in pairs(guids) do
+        if readable(UnitIsUnit(token, "target")) then return token end
+    end
+end
+
 function BC.DrawParty(h, unit)
     if not keys then return end
     local mode = h and h:GetAttribute("mode")
-    local dpad, stick = mode == "dpad", mode == "stick"
+    local dpad, grouped = mode == "dpad", IsInGroup()
+    showShoulder(switches, h ~= nil, grouped)
+    showShoulder(nextKey, h ~= nil, grouped)
+    switches.left.checked:SetShown(dpad)
+    switches.right.checked:SetShown(mode == "stick")
     local slot = BC.SoloSlot(h)
-    local line = h and not slot and h:GetAttribute("columns") == 1
-    local across = line and h:GetAttribute("across")
-    for i = 1, 4 do
-        switches[i]:SetShown(h ~= nil)
-        if h then glyph(switches[i], i == 1 and 1 or i == 3 and 2 or 9, i == 1 and dpad or i == 3 and stick) end
-        keys[i]:SetShown(dpad)
-        if formKeys then formKeys[i]:SetShown(dpad and h:GetAttribute("plainForm")) end
-        if dpad then
-            local cell = i + 4
-            if line and i == (across and 2 or 1) then cell = 3 end
-            if line and i == (across and 4 or 3) then cell = 4 end
-            glyph(keys[i], cell, true)
-            if formKeys then glyph(formKeys[i], cell, true) end
-        end
+    local prefix = slot and "solo-" or ""
+    local across = h and h:GetAttribute(prefix .. "across")
+    local focusKey, selfKey, hasFocus
+    if dpad and ((slot and h:GetAttribute("solo-party")) or (not slot and h:GetAttribute("columns") == 1)) then
+        focusKey = across and 2 or 1
+        selfKey = focusKey + 2
+        hasFocus = SecureCmdOptionParse("[@focus,help] yes") ~= nil
     end
-    tag:SetShown(dpad or stick)
-    ring:Hide()
-    ring:ClearAllPoints()
-    if not mode then return end
-    glyph(tag.badge, dpad and 1 or 2, true)
-    local name = unit and (readable(UnitName(unit)) or unit) or "—"
-    tag.text:SetText(slot and ("%02d  %s"):format(slot, name) or name)
-    local f = slot and soloFrames[slot] or unit and findFrame(unit)
-    if visible(f) then
-        ring:SetPoint("TOPLEFT", f, "TOPLEFT", -2, 2)
-        ring:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 2, -2)
-        ring:Show()
-    end
+    drawKeys(keys, dpad, focusKey, selfKey, hasFocus)
+    if formKeys then drawKeys(formKeys, dpad and h:GetAttribute("plainForm"), focusKey, selfKey, hasFocus) end
+    cursor:ClearAllPoints()
+    if h and not mode and BC.GroupTarget(h) then unit = "target" end
+    if not h or not unit then cursor:Hide(); return end
+    local f, token
+    if slot then f, token = soloFrames[slot], slot else f, token = findFrame(unit) end
+    local whole = slot or (token and compact)
+    local portraitRight = f == TargetFrame or f == FocusFrame
+    if not visible(f) or not outline(f, whole, portraitRight) then cursor:Hide(); return end
+    local col = whole and h:GetAttribute(prefix .. "col-" .. token) or 1
+    local cols = whole and h:GetAttribute(prefix .. "columns") or 1
+    pointCursor(f, mode, col, cols, token and across, portraitRight)
+    cursor:Show()
 end

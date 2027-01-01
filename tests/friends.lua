@@ -15,13 +15,18 @@ local units={player='P',party1='A',party2='B',party3='C',party4='D',softenemy='e
 local raid, count = false, 4
 function IsInRaid() return raid end
 function IsInGroup() return raid or count>0 end
-local ring
+local cursor
 function GetNumSubgroupMembers() return count end
 function GetNumGroupMembers() return count end
 function GetRaidRosterInfo(i) return 'r'..i,0,math.ceil(i/5) end
 function UnitGroupRolesAssigned(u) return units[u]=='C' and 'TANK' or 'NONE' end
 function UnitGUID(u) if u=='target' then return nativeTarget end; return units[u] end
 UnitName=UnitGUID
+function SetPortraitTexture(texture,unit,disableMasking)
+    assert(disableMasking==true,"portraits must not use a circular mask")
+    assert(unit=='player' or unit=='focus' and UnitCanAssist('player','focus'))
+    texture.portraitUnit=unit
+end
 function UnitIsUnit(a,b) return UnitGUID(a)==UnitGUID(b) end
 function UnitExists(u) return UnitGUID(u)~=nil end
 function UnitCanAssist(_,u) return UnitExists(u) and UnitGUID(u)~='enemy' end
@@ -39,7 +44,13 @@ function IsSpellHarmful(id) return id==92 or id==93 end
 function IsSpellHelpful(id) return id==91 or id==93 end
 IsPressHoldReleaseSpell=no
 function UseAction(_,u) calls=calls+1;last=u end
-local cv={GamePadStickAxisButtons='0',GamepadSwapTargetModifiers='0',GamePadEmulateShift='PADLSHOULDER'}
+local targets=0
+function TargetUnit(unit)
+    assert(unit and UnitExists(unit))
+    targets=targets+1;nativeTarget=UnitGUID(unit)
+end
+SpellIsTargeting=no;CursorHasItem=no
+local cv={GamePadEmulateCtrl='PADRSHOULDER',GamePadStickAxisButtons='0',GamepadSwapTargetModifiers='0',GamePadEmulateShift='PADLSHOULDER'}
 C_CVar={GetCVar=function(k)return cv[k]end, SetTempCVar=function(k,v)cv[k]=v end,
     RemoveTempCVar=function(k)cv[k]='0' end}
 local right={x=0,y=0}
@@ -55,6 +66,7 @@ local function object(parent)
     return f
 end
 UIParent=object()
+PixelUtil={GetPixelToUIUnitFactor=function()return .75 end}
 function Frame:SetParent(parent)
     for i,child in ipairs(self.parent.children) do if child==self then table.remove(self.parent.children,i);break end end
     self.parent=parent; table.insert(parent.children,self)
@@ -110,15 +122,41 @@ function Frame:GetEffectiveScale() return 1 end
 function Frame:GetFrameLevel()return self.level end
 function Frame:SetFrameLevel(v)self.level=v end
 function Frame:SetPropagateKeyboardInput(on) if on then pass=self else stop=self end end
-function Frame:SetTexCoord(a,b,c,d) assert(a>=0 and b<=1 and c>=0 and d<=1);self.tile=a*4+c*16+1 end
+function Frame:SetTexCoord(a,b,c,d)
+    assert(a>=0 and b<=1 and c>=0 and d<=1)
+    self.uvLeft,self.uvRight,self.uvTop,self.uvBottom=a,b,c,d
+end
 function Frame:CreateTexture()return object(self) end
 Frame.CreateFontString=Frame.CreateTexture
+Frame.CreateMaskTexture=Frame.CreateTexture
+Frame.AddMaskTexture=noop
+Frame.SetJustifyH=noop
+function Frame:SetAlpha(a)self.alpha=a end
+function Frame:GetAlpha()return self.alpha or 1 end
+function Frame:SetAtlas(a)
+    self.atlas=assert(a)
+    if a=='Navigation-Tracked-Arrow' then cursor=self.parent end
+end
+function Frame:SetRotation(r)self.angle=r end
+function Frame:SetSize(w,h)self.w=w;self.h=h end
+GAMEPAD_DPAD='DIRPAD';GAMEPAD_STICK_RIGHT='PADRSTICKAXIS'
+InputIconTextureSetUtility={GetNormalActiveInputIconButtonTexture=function(key)
+    return ({DIRPAD='gamepad-xbox1-dpadall-normal',PADRSTICKAXIS='gamepad-xbox1-stick-r-normal'})[key]
+end}
 function Frame:SetText(t)self.text=t end
-for _,name in ipairs({'SetPoint','ClearAllPoints','SetAllPoints','SetSize','SetWidth','SetHeight','EnableGamePadStick',
+for _,name in ipairs({'ClearAllPoints','SetWidth','SetHeight','EnableGamePadStick',
     'SetFrameStrata','RegisterForClicks','RegisterEvent','SetColorTexture','EnableMouse','SetVertexColor',
     'SetWordWrap','SetTextColor','SetTexture'}) do Frame[name]=noop end
-function Frame:SetFrameStrata(s)if s=='HIGH' then ring=self end end
+function Frame:SetTexture(path)self.path=path end
+function Frame:SetColorTexture(r,g,b,a)self.solid=true;self.r,self.g,self.b,self.a=r,g,b,a end
+function Frame:SetWidth(w)self.w=w end
+function Frame:SetHeight(h)self.h=h end
+function Frame:SetAllPoints(f)self.cover=f end
+function Frame:SetFrameStrata(s)self.strata=s end
+function Frame:ClearAllPoints()self.points={};self.cover=nil end
 function Frame:SetPoint(point,anchor,relative,x,y)
+    self.points=self.points or {}
+    self.points[point]={anchor=anchor,relative=relative,x=x,y=y}
     self.point,self.anchor,self.relative,self.dx,self.dy=point,anchor,relative,x,y
 end
 
@@ -141,7 +179,9 @@ function CreateFrame(kind,name,parent,template)
     local f=object(parent)
     assert(kind~='StatusBar','no custom health bars')
     if name then _G[name]=f end
-    if template=='SecureHandlerStateTemplate' then
+    if template=='SecureActionButtonTemplate' then
+        f:SetScript('OnClick',function(self,b,d)SecureActionButton_OnClick(self,b,d)end)
+    elseif template=='SecureHandlerStateTemplate' then
         header=f;f:SetScript('OnAttributeChanged',SecureHandler_StateOnAttributeChanged)
         SecureHandler_OnLoad(f)
     elseif template=='SecureHandlerClickTemplate' then
@@ -194,7 +234,10 @@ else
         for k,v in pairs(drivers)do drive(v[1],k,v[2]) end
     end)
     function Frame:GetEffectiveAttribute(k,b)return self:GetAttribute('',k,'1')end
-    function SecureActionButton_OnClick(f,b,down)if down then UseAction(f.id,f:GetEffectiveAttribute('unit',b))end end
+    function SecureActionButton_OnClick(f,b,down)
+        if not down then return end
+        if f.attrs.type=='target' then TargetUnit(f.attrs.unit) else UseAction(f.id,f:GetEffectiveAttribute('unit',b)) end
+    end
     function SecureHandlerWrapScript(f,script,h,pre,post)
         local old=f:GetScript(script)
         f:SetScript(script,function(self,b,d)
@@ -217,6 +260,12 @@ local function bar(start)
 end
 local top,lt,rt,both,lb,rb=bar(0),bar(8),bar(16),bar(24),bar(32),bar(40)
 local stance=bar(48)
+for _,b in ipairs({lb,rb})do
+    for _,f in ipairs(b.actionButtons)do
+        f.SpecialActionIcon=object(f);f.IconOverlay=object(f);f.SlotArt=object(f)
+        f.SpecialActionIcon:SetAlpha(.7)
+    end
+end
 lb:Hide();rb:Hide()
 local page={TopCenteredAnchor=object(UIParent),actionBars={topBar=top,friendlyTargetingBar=lb,hostileTargetingBar=rb,stanceBar=stance},
     GetPageableActionBarsInIndexOrder=function()return {top,lt,rt,both}end}
@@ -240,12 +289,13 @@ local function press(key)
     b.frame:fire('OnClick',b.button,false)
 end
 local function chord(key)
+    local before=nativeTarget
     GamepadTargetLogic:BeginTargeting(1);lb:Show();press(key);lb:Hide()
     eq(GamepadTargetLogic.wasModifierUsed,true,'LB tap consumed')
     GamepadTargetLogic:EndTargeting() -- would call TargetNearestFriend on an unconsumed tap
     eq(bindings.PADDLEFT,nil,'no global dpad binding')
     eq(bindings['SHIFT-PADDLEFT'],nil,'emulated modifier released')
-    eq(nativeTarget,'enemy','enemy lock intact')
+    eq(nativeTarget,before,'mode toggle preserves lock')
 end
 local function native(b,i,spell,unit)
     local change=calls;local f=b.actionButtons[i];f.id=spell or 91
@@ -260,27 +310,186 @@ local function native(b,i,spell,unit)
     if spell then eq(last,unit,'UseAction unit') end
     eq(f.attrs['*unit1'],nil,'native button cleanup')
 end
-local BC={db={speed=1,partyMode='off',free=false,harmful=false,solo=false},path='',L={solo='Solo raid test'},Gamepad=function()return pad end}
+local BC={db={speed=1,partyMode='off',free=false,harmful=false,solo=false,soloPreset=2},path='',L={solo='Solo raid test'},Gamepad=function()return pad end}
 for _,file in ipairs({'Casting','Party','Friends'}) do assert(loadfile('BattleCat/'..file..'.lua'))('BattleCat',BC) end
 local function picked(u)eq(BC.PartyUnit(),u,'selection');if u then eq(header:RunAttribute('recipient'),u,'cast matches highlight')end end
 combat=true;BC.ApplyParty();eq(header,nil,'login in combat waits')
 combat=false;BC.ApplyParty();BC.ApplyParty();tick();picked(nil)
-rb:Show();eq(bindings.PADDUP,nil,'RB unaffected');rb:Hide()
+local function art(b,i)
+    for _,child in ipairs(b.children)do if child.cover==b.actionButtons[i] then return child end end
+end
+local function icons(bar,focusKey,hasFocus)
+    for i=1,4 do
+        local key=art(bar,i)
+        local focus=i==focusKey
+        local self=focusKey and i==focusKey+2
+        local portrait=self or (focus and hasFocus) or false
+        eq(key.icon:IsVisible(),not focus and not self,'only movement keys show arrows')
+        eq(key.portrait:IsVisible(),portrait,'visible native portrait')
+        eq(key.shade,nil,'no circular portrait overlay')
+        if portrait then eq(key.portrait.portraitUnit,self and 'player' or 'focus','correct unit portrait') end
+        if key.reticle then eq(key.reticle:IsVisible(),focus and not hasFocus,'reticle only without friendly focus') end
+    end
+end
+local function reserved(b,muted,left)
+    for i=2,4,2 do
+        local blank=muted and (i==2 or left)
+        local button=b.actionButtons[i]
+        eq(button.SpecialActionIcon:GetAlpha(),blank and 0 or .7,'shortcut art restored or muted')
+        eq(button.IconOverlay:GetAlpha(),blank and 0 or 1,'portrait overlay restored or muted')
+        eq(button.SlotArt:GetAlpha(),1,'native empty slot intact')
+        if i==4 then eq(art(b,i),nil,'no custom empty placeholder') end
+    end
+end
+reserved(lb,true,true);reserved(rb,true,false)
+eq(art(lb,1).icon.atlas,'gamepad-xbox1-dpadall-normal','native D-pad')
+eq(art(lb,3).icon.atlas,'gamepad-xbox1-stick-r-normal','native stick')
+eq(art(top,1).shown,false,'normal action visible when off')
+eq(art(lb,2).icon.atlas,'gamepad-targeting-up','previous arrow')
+eq(art(rb,2).icon.atlas,'gamepad-targeting-down','next arrow')
+for _,shortcut in ipairs({art(lb,1),art(lb,2),art(lb,3),art(rb,2)}) do
+    eq(shortcut.icon.points,nil,'shoulder art has no inset')
+end
+local function step(b,key,expected)
+    local before=targets
+    GamepadTargetLogic:BeginTargeting(1);b:Show();press(key);b:Hide()
+    eq(GamepadTargetLogic.wasModifierUsed,true,'shoulder tap consumed')
+    GamepadTargetLogic:EndTargeting()
+    eq(targets-before,expected and 1 or 0,'exactly one native target per chord in group')
+    if expected then eq(nativeTarget,units[expected],'hard target') end
+    eq(BattleCatPartyQuick.attrs.unit,nil,'no stale target unit')
+    eq(bindings.PADDUP,nil,'no leaked up binding')
+    eq(bindings[key],nil,'no leaked modifier binding')
+end
+rb:Show();eq(bindings.PADDLEFT,nil,'RB left unaffected');rb:Hide()
 native(top,1,91,nil)
 combat=true
-chord('PADDUP');chord('PADDDOWN');picked(nil)
-chord('PADDLEFT');picked('player');native(top,4);picked('party1')
+step(lb,'SHIFT-PADDUP','party4');picked(nil)
+BC.RefreshParty(false);eq(#GamepadMainActionBarFrame.children,0,'no hard target label on the action bar')
+step(rb,'CTRL-PADDUP','player');step(rb,'PADDUP','party1');step(lb,'PADDUP','player')
+eq(BC.db.partyMode,'off','fast targeting never enables a soft mode')
+nativeTarget='enemy';tick();chord('PADDDOWN');picked(nil)
+chord('PADDLEFT');picked('player')
+for i,dir in ipairs({'left','up','right','down'})do
+    eq(art(top,i).icon.atlas,'gamepad-targeting-'..dir,'native targeting direction')
+    local arrow=art(top,i).icon.points
+    eq(arrow.TOPLEFT.x,3,'inset left');eq(arrow.TOPLEFT.y,-3,'inset top')
+    eq(arrow.BOTTOMRIGHT.x,-3,'inset right');eq(arrow.BOTTOMRIGHT.y,3,'inset bottom')
+    eq(art(top,i).rim.points,nil,'native rim has no inset')
+    eq(art(top,i).shown,true,'D-pad overlay')
+end
+icons(top,1,false)
+eq(art(top,1).reticle.cover,art(top,1).icon,'full reticle without friendly focus')
+eq(art(lb,1).checked.shown,true,'active switch')
+eq(cursor.shown,false,'no orphan cursor')
+local function unitFrame()
+    local frame=object(UIParent)
+    frame.name=object(frame);frame.healthbar=object(frame);frame.manabar=object(frame);frame.portrait=object(frame)
+    return frame
+end
+PlayerFrame,TargetFrame,FocusFrame=unitFrame(),unitFrame(),unitFrame()
+PlayerFrame.threatIndicator=object(PlayerFrame)
+function PlayerFrame.threatIndicator:GetAtlas()error('do not reuse combat flash')end
+BC.RefreshParty(false)
+eq(cursor.points.TOP.anchor,PlayerFrame.name,'include player name')
+eq(cursor.points.LEFT.anchor,PlayerFrame.portrait,'begin at portrait')
+eq(cursor.points.LEFT.relative,'RIGHT','exclude portrait circle')
+eq(cursor.points.LEFT.x,.75,'player left edge moves inward one physical pixel')
+eq(cursor.points.BOTTOM.anchor,PlayerFrame.manabar,'include player resource bar')
+PlayerFrame.manabar:Hide();BC.RefreshParty(false)
+eq(cursor.points.BOTTOM.anchor,PlayerFrame.healthbar,'hidden resource bar falls back to health')
+PlayerFrame.manabar:Show();BC.RefreshParty(false)
+local function checkHintLayer()
+    eq(cursor.strata,'MEDIUM','friendly cursor stratum')
+    eq(#GamepadMainActionBarFrame.children,0,'no added name panel over D-pad')
+    eq(cursor.level,2,'cursor stays low within MEDIUM even on level 500 units')
+    eq(cursor.tip.parent,cursor,'arrow stays on cursor layer')
+    eq(cursor.prompt.parent,cursor,'prompt stays on cursor layer')
+end
+checkHintLayer()
+eq(cursor.tip.atlas,'Navigation-Tracked-Arrow','native gold arrow')
+eq(cursor.tip.angle,math.pi/4,'diagonal rest angle')
+eq(cursor.prompt.anchor,cursor.tip,'attached mode prompt')
+eq(cursor.prompt.atlas,art(lb,1).icon.atlas,'matches D-pad switch')
+eq(cursor.prompt:IsVisible(),true,'visible prompt')
+eq(cursor.prompt.w,30,'larger mode prompt');eq(art(lb,1).icon.w,nil,'shoulder art still fills native button')
+local function checkHints()
+    eq(cursor.up:IsVisible(),true,'up hint visible');eq(cursor.down:IsVisible(),true,'down hint visible')
+    eq(cursor.up.anchor,cursor.prompt,'up follows mode icon');eq(cursor.down.anchor,cursor.prompt,'down follows mode icon')
+    eq(cursor.up.relative,'TOP','above icon');eq(cursor.down.relative,'BOTTOM','below icon')
+    eq(cursor.up.path,[[Interface\Common\ReputationStar]],'native hint')
+    eq(cursor.down.path,cursor.up.path,'matching pair')
+    eq(cursor.up.uvTop,cursor.down.uvBottom,'flipped hint')
+    eq(cursor.up.uvBottom,cursor.down.uvTop,'flipped hint bottom')
+end
+checkHints()
+local function solidOutline()
+    local edges=0
+    for _,tex in ipairs(cursor.children) do
+        if tex.solid then
+            edges=edges+1
+            assert(tex.r==.25 and tex.g==1 and tex.b==.72 and tex.a==1,'original mint green')
+            assert(tex.h==2 or tex.w==2,'two-pixel outline')
+        end
+        assert(tex.atlas~='UI-HUD-CoolDownManager-Selected-yellow','no gold rim')
+    end
+    eq(edges,4,'continuous edges')
+    eq(cursor:IsVisible(),true,'outline visible')
+end
+solidOutline()
+chord('PADDRIGHT');eq(cursor.prompt.atlas,art(lb,3).icon.atlas,'stick at same unit');checkHints()
+chord('PADDLEFT');eq(cursor.prompt.atlas,art(lb,1).icon.atlas,'back to D-pad at same unit')
+top.actionButtons[4]:Click('LeftButton',true)
+eq(art(top,4).rim.atlas,'gamepad-actionbar-squareslot-border-pressed','pressed art')
+top.actionButtons[4]:Click('LeftButton',false)
+eq(art(top,4).rim.atlas,'gamepad-actionbar-squareslot-border-normal','released art');picked('party1')
 native(lt,1,91,'party1');native(rt,3,91,'party1');native(both,4,91,'party1')
 native(lt,1,92,nil);native(lt,1,93,'party1');native(lt,1,90,nil)
 native(lt,1,20473,'party1');native(stance,2,91,'party1')
 modified='SELFCAST';native(rt,1,91,nil);modified=nil
 native(top,1);picked('party3') -- no focus: tank
-units.focus='B';native(top,1);picked('focus');native(top,1);picked('party3')
+units.focus='enemy';BC.RefreshParty(false);icons(top,1,false)
+units.focus='B';BC.RefreshParty(false);icons(top,1,true)
+eq(art(top,1).reticle.shown,false,'unobstructed focus portrait')
+native(top,1);picked('focus')
+solidOutline()
+checkHintLayer()
+eq(cursor.points.RIGHT.anchor,FocusFrame.portrait,'mirrored focus portrait')
+eq(cursor.points.RIGHT.relative,'LEFT','exclude right portrait')
+eq(cursor.points.BOTTOM.anchor,FocusFrame.manabar,'include focus mana')
+eq(cursor.points.TOP.y,4.75,'focus gains one physical pixel above name')
+eq(cursor.points.LEFT.anchor,FocusFrame.healthbar,'avoid masked focus mana overhang')
+eq(cursor.points.LEFT.x,0,'flush focus left edge')
+FocusFrame.manabar:Hide();BC.RefreshParty(false)
+eq(cursor.points.BOTTOM.anchor,FocusFrame.manabar,'focus retains hidden power slot')
+eq(cursor.points.BOTTOM.y,-3,'same focus bottom padding without mana')
+eq(cursor.points.LEFT.anchor,FocusFrame.healthbar,'focus left anchor stable without mana')
+eq(cursor.points.LEFT.x,0,'focus left inset stable without mana')
+FocusFrame.manabar:Show();BC.RefreshParty(false)
+eq(cursor.tip.relative,'LEFT','cursor does not cover focus portrait')
+native(top,1);picked('party3')
 native(top,3);picked('player');native(top,2);picked('party4');native(top,4);picked('player')
-nativeTarget='A';tick();picked('target');native(top,4);picked('party1');native(top,4);picked('party2')
+TargetFrame.level=500
+nativeTarget='A';tick();picked('target')
+solidOutline()
+checkHintLayer()
+eq(cursor.points.TOP.anchor,TargetFrame.name,'include target name')
+eq(cursor.points.TOP.y,4,'target retains original top edge')
+eq(cursor.points.BOTTOM.anchor,TargetFrame.manabar,'include target mana')
+eq(cursor.points.LEFT.anchor,TargetFrame.healthbar,'avoid masked target mana overhang')
+eq(cursor.points.LEFT.x,0,'flush target left edge')
+local targetPower=TargetFrame.manabar
+targetPower:Hide();BC.RefreshParty(false)
+eq(cursor.points.BOTTOM.anchor,targetPower,'target retains hidden power slot')
+TargetFrame.manabar=nil;BC.RefreshParty(false)
+eq(cursor.points.BOTTOM.anchor,TargetFrame.healthbar,'no power widget fallback')
+eq(cursor.points.BOTTOM.y,-12,'fallback includes reserved height')
+TargetFrame.manabar=targetPower;targetPower:Show();BC.RefreshParty(false)
+native(top,4);picked('party1');native(top,4);picked('party2')
 nativeTarget='enemy';tick();picked('party2')
 units.party3=nil;native(top,4);picked('party4');units.party3='C'
 chord('PADDRIGHT');eq(BC.db.partyMode,'stick','exclusive switch');picked('party4')
+eq(art(top,1).shown,false,'stick restores action bar')
 eq(cv.GamePadStickAxisButtons,'1','enable axis');native(top,2,91,'party4')
 pass:fire('OnGamePadStick','Left',0,1,1);pass:fire('OnGamePadStick','Right',0,1,1)
 eq(stop.shown,false,'movement still passes');pass:fire('OnGamePadStick','Movement',0,1,1)
@@ -297,25 +506,46 @@ eq(bindings.PADRSTICKRIGHT,nil,'release stick');eq(cv.GamePadStickAxisButtons,'0
 chord('PADDLEFT');picked(nil);native(top,2,91,nil);native(lt,1,92,'softenemy')
 combat=false
 stance:SetParent(page.TopCenteredAnchor);BC.ApplyParty();chord('SHIFT-PADDLEFT')
+icons(stance,1,true)
+eq(art(stance,4).icon.atlas,'gamepad-targeting-down','same form art')
+eq(art(stance,4).icon.points.TOPLEFT.x,3,'same inset on form replacement')
 native(stance,4);picked('party2');native(stance,5,91,'party2');chord('PADDLEFT')
 stance:SetParent(UIParent);BC.ApplyParty()
 CompactPartyFrame=object(UIParent);CompactPartyFrame.memberUnitFrames={}
 for i,u in ipairs({'party4','player','party1','party3','party2'}) do
-    local f=object(CompactPartyFrame);f.unit=u;f.x=i*100;f.y=50;CompactPartyFrame.memberUnitFrames[i]=f
+    local f=object(CompactPartyFrame);f.unit=u;f.healthBar=object(f);f.x=i*100;f.y=50;CompactPartyFrame.memberUnitFrames[i]=f
 end
-BC.RefreshParty(true);chord('PADDLEFT');native(top,4);picked('player');native(top,1);picked('party4')
+BC.RefreshParty(true);chord('PADDLEFT');native(top,4);picked('player')
+icons(top,2,true)
+eq(cursor.anchor,CompactPartyFrame.memberUnitFrames[2],'follow player')
+checkHintLayer()
+solidOutline()
+eq(cursor.points.TOPLEFT.x,-2,'outside compact left edge')
+eq(cursor.points.BOTTOMRIGHT.y,-2,'outside compact bottom edge')
+native(top,1);picked('party4')
+eq(cursor.anchor,CompactPartyFrame.memberUnitFrames[1],'follow party member')
+eq(cursor.tip.relative,'BOTTOM','keep prompt below horizontal party')
+eq(cursor.tip.angle,math.pi/2,'moving left')
+cursor:fire('OnUpdate',.21);eq(cursor.tip.angle,math.pi/4,'arrow settles diagonally')
+eq(cursor:GetScript('OnUpdate'),nil,'no idle animation loop')
+eq(cursor.point,'BOTTOMRIGHT','outline follows compact unit')
 native(top,2);picked('focus');native(top,2);picked('party4');native(top,3);picked('player')
 native(top,3);picked('party1');units.party1,units.party2='B','A';BC.RefreshParty(true);picked('party2')
 raid=true;count=8;for i=1,8 do units['raid'..i]=i==1 and 'P' or 'r'..i end
-BC.RefreshParty(true);picked('raid1');native(top,2);picked('raid5');native(top,3);picked('raid8');native(top,3);picked('raid3')
+BC.RefreshParty(true);picked('raid1');icons(top);native(top,2);picked('raid5');native(top,3);picked('raid8');native(top,3);picked('raid3')
+step(lb,'PADDUP','raid5');step(rb,'PADDUP','raid1');nativeTarget='enemy';tick()
 chord('PADDRIGHT');press('PADRSTICKRIGHT');picked('raid8');press('PADRSTICKRIGHT');picked('raid8')
 BC.db.speed=2;BC.ApplyParty();tick();eq(SecureStateDriverManager.attrs.updatetime,.1,'fast')
 pad=false;BC.ApplyParty();BC.ApplyCasting();tick();picked(nil);eq(next(bindings),nil,'keyboard releases controls')
+reserved(lb,false);eq(cursor.shown,false,'keyboard hides cursor')
 eq(BC.db.partyMode,'stick','remember preference');eq(cv.GamePadStickAxisButtons,'0','keyboard returns camera')
 pad=true;BC.ApplyParty();tick();picked('raid8');BC.LeaveParty();eq(cv.GamePadStickAxisButtons,'0','logout returns camera')
 raid=false;count=0;units.focus=nil;CompactPartyFrame:Hide();BC.ApplyParty();chord('PADDLEFT')
 native(top,1);picked('player');native(top,4);picked('player')
-cv.GamepadSwapTargetModifiers='1';BC.ApplyParty();lb:Show();eq(bindings.PADDUP,nil,'swap does not take RB');lb:Hide()
+cv.GamepadSwapTargetModifiers='1';BC.ApplyParty();lb:Show();eq(bindings.PADDLEFT,nil,'swap does not take RB left');lb:Hide()
+reserved(lb,true,false);reserved(rb,true,true)
+eq(art(lb,2).shown,false,'solo RB up blank');eq(art(rb,2).shown,false,'solo LB up blank')
+step(rb,'PADDUP');step(lb,'CTRL-PADDUP')
 rb:Show();press('SHIFT-PADDRIGHT');rb:Hide();eq(BC.db.partyMode,'stick','physical LB after swap')
 BC.db.partyMode='off';BC.db.speed=1;BC.ApplyParty();tick();picked(nil);eq(next(bindings),nil,'reset releases bindings')
 -- Solo grid: ten distinct navigation stops and highlights, one real recipient.
@@ -323,6 +553,8 @@ assert(loadfile('tests/raidframes.lua'))(client,Frame,object)
 eq(BattleCatSoloRaid,nil,'test frame not created by default')
 cv.GamepadSwapTargetModifiers='0';BC.db.solo=true;BC.ApplyCasting();BC.ApplyParty()
 local demo=BattleCatSoloRaid
+eq(demo.strata,'MEDIUM','preview stratum')
+eq(demo.level<cursor.level,true,'preview below cursor')
 eq(#demo.flowFrames,2,'two native groups');eq(demo:IsVisible(),true,'visible before choosing a mode')
 local function centered()
     eq(demo.anchor,UIParent,'solo preview anchored to screen')
@@ -332,7 +564,7 @@ local function centered()
 end
 centered()
 eq(CompactRaidFrameContainer.shown,false,'do not force the live container')
-eq(ring.shown,false,'no pick when off');native(top,1,91,nil)
+eq(cursor.shown,false,'no pick when off');native(top,1,91,nil)
 local function member(i)
     if demo.flowFrames[1].isFlowGroup then return demo.flowFrames[math.ceil(i/5)].memberUnitFrames[(i-1)%5+1] end
     return demo.flowFrames[i]
@@ -351,18 +583,48 @@ for i=1,10 do
     eq(f.powerBar.value,UnitPower(),'opaque power passed through')
 end
 local function slot(i)
-    picked('player');eq(BC.SoloSlot(header),i,'test cursor');eq(ring.anchor,member(i),'correct native frame highlighted')
+    picked('player');eq(BC.SoloSlot(header),i,'test cursor');eq(cursor.anchor,member(i),'correct native frame highlighted')
 end
-combat=true;chord('PADDLEFT');slot(1)
+combat=true;chord('PADDLEFT');slot(1);icons(top)
+checkHintLayer()
+solidOutline()
+eq(cursor.tip.relative,'LEFT','first column outside')
+eq(cursor.prompt.dx,-19,'prompt mirrored with tip')
+step(lb,'PADDUP');step(rb,'PADDUP');slot(1)
 member(1).healthBar.value=nil;demo:fire('OnEvent','UNIT_HEALTH','player')
 eq(member(1).healthBar.value,UnitHealth(),'health updates in combat')
 member(1).powerBar.value=nil;demo:fire('OnEvent','UNIT_DISPLAYPOWER','player')
 eq(member(1).powerBar.value,UnitPower(),'resource updates in combat')
 for i=2,5 do native(top,4);slot(i) end
-native(top,3);slot(10);native(top,4);slot(6);native(top,1);slot(1)
+native(top,3);slot(10);eq(cursor.tip.relative,'RIGHT','last column outside')
+eq(cursor.prompt.dx,19,'prompt on right')
+native(top,4);slot(6);native(top,1);slot(1)
 chord('PADDRIGHT');press('PADRSTICKRIGHT');slot(6);press('PADRSTICKRIGHT');slot(6)
 for i=7,10 do press('PADRSTICKDOWN');slot(i) end
 press('PADRSTICKDOWN');slot(10)
+-- Changing size in combat only records the request. After combat the native
+-- groups are rebuilt, with the cursor retained or clamped to a valid slot.
+BC.db.soloPreset=4;BC.ApplyParty();slot(10);eq(#demo.flowFrames,2,'combat defers preview resize')
+combat=false;BC.ApplyParty();slot(10);eq(#demo.flowFrames,8,'eight groups for forty')
+for i=15,40,5 do press('PADRSTICKRIGHT');slot(i) end
+local lastGroup,lastMember=demo.flowFrames[8],member(40)
+eq(lastMember.healthBar.value,UnitHealth(),'last health bar initialized')
+BC.db.soloPreset=1;BC.ApplyParty();slot(5);eq(#demo.flowFrames,1,'one group for five')
+eq(lastGroup.shown,false,'unused group hidden');eq(lastMember.shown,false,'unused unit hidden')
+eq(lastMember:GetAttribute('unit'),nil,'release unused button');eq(header.attrs['solo-columns'],1,'smaller grid')
+press('PADRSTICKRIGHT');slot(5)
+combat=true;chord('PADDLEFT');icons(top,1,false)
+native(top,1);slot(2);native(top,1);slot(5)
+units.focus='B';BC.RefreshParty(false);icons(top,1,true)
+native(top,3);slot(1);native(top,4);slot(2);native(top,4);slot(3)
+native(top,1);slot(2);native(lt,1,91,'player');native(top,1);slot(3)
+native(top,2);slot(2);native(top,3);slot(1);native(top,2);slot(5)
+chord('PADDRIGHT');combat=false;units.focus=nil
+BC.db.soloPreset=3;BC.ApplyParty();slot(5);eq(#demo.flowFrames,4,'four groups for twenty')
+for i=10,20,5 do press('PADRSTICKRIGHT');slot(i) end
+BC.db.soloPreset=4;BC.ApplyParty();slot(20);eq(member(40),lastMember,'reuse pooled buttons')
+eq(lastMember.unit,'player','reinitialized pooled button')
+BC.db.soloPreset=2;BC.ApplyParty();slot(10);centered();combat=true
 nativeTarget='A';units.focus='B';tick();slot(10);native(lt,1,91,'player');native(lt,1,92,'softenemy')
 count=2;tick();BC.RefreshParty(true);eq(demo.shown,false,'native visibility driver hides protected frames in combat')
 picked('target');native(lt,1,91,'target')
@@ -377,6 +639,23 @@ CompactRaidFrameContainer.groupMode='flush';CompactRaidFrameContainer.flowMaxPer
 centered()
 eq(#demo.flowFrames,10,'combined raid style');eq(member(4).template,'CompactRaidGroupUnitFrameTemplate','combined native unit')
 slot(4);press('PADRSTICKDOWN');slot(8);eq(member(8).unit,'player','combined real unit')
+BC.db.soloPreset=4;CompactRaidFrameContainer.flowMaxPerLine=40;BC.ApplyParty();slot(8)
+eq(#demo.flowFrames,40,'forty ungrouped members');eq(header.attrs['solo-columns'],40,'forty horizontal stops')
+if client then
+    eq(demo:GetWidth(),40*93,'wide layout does not wrap unexpectedly')
+    eq(demo:GetWidth()*demo.scale<=UIParent:GetWidth(),true,'wide preview fits on screen')
+end
+local oldLast=member(40)
+BC.db.soloPreset=1;BC.ApplyParty();slot(5);eq(#demo.flowFrames,5,'shrink combined grid')
+eq(oldLast.shown,false,'hide surplus combined members');eq(oldLast.unit,nil,'clear combined units')
+eq(demo.scale,1,'restore normal scale on shrink')
+CompactRaidFrameContainer.flowMaxPerLine=3;BC.RefreshParty(true)
+eq(header.attrs['solo-columns'],5,'horizontal five-person preview stays one row')
+chord('PADDLEFT');icons(top,2,true)
+native(top,2);slot(2);native(top,2);slot(5);native(top,4);slot(1)
+native(top,1);slot(5);chord('PADDRIGHT')
+BC.db.soloPreset=2;CompactRaidFrameContainer.flowMaxPerLine=4;BC.ApplyParty();slot(5)
+press('PADRSTICKRIGHT');press('PADRSTICKRIGHT');press('PADRSTICKRIGHT');slot(8)
 CompactRaidFrameContainer.flowOrientation='vertical';CompactRaidFrameContainer.flowMaxPerLine=10;BC.RefreshParty(true)
 centered()
 press('PADRSTICKRIGHT');slot(8);press('PADRSTICKDOWN');slot(9);press('PADRSTICKDOWN');slot(10)
@@ -396,5 +675,28 @@ assert(failure and failure:find('preview failure'))
 eq(BC.db.solo,false,'preview fails closed');eq(notified,'solo','restore option')
 eq(demo.shown,false,'no partial raid preview');picked('player')
 count=2;BC.RefreshParty(true);press('PADRSTICKDOWN');picked('party1')
-assert(not TargetUnit and not ClearTarget and not CastSpell and not ControllerForever)
+PartyFrame={MemberFrame1=object(UIParent)}
+local portrait=PartyFrame.MemberFrame1
+portrait.unit='party1';portrait.HealthBarContainer={HealthBar=object(portrait)}
+portrait.ManaBar=object(portrait);portrait.Name=object(portrait);portrait.Portrait=object(portrait)
+BC.RefreshParty(true)
+solidOutline()
+checkHintLayer()
+eq(cursor.points.TOP.anchor,portrait.Name,'include party member name')
+eq(cursor.points.LEFT.relative,'RIGHT','skip party portrait')
+eq(cursor.points.BOTTOM.anchor,portrait.ManaBar,'include party member power')
+step(rb,'PADDUP','party1');tick();BC.RefreshParty(false);picked('target')
+eq(BC.db.partyMode,'stick','hard step preserves existing mode')
+eq(cursor.points.BOTTOM.anchor,portrait.ManaBar,'hard selection includes power too')
+step(rb,'PADDUP','party2');BC.RefreshParty(false);picked('target')
+step(lb,'PADDUP','party1')
+chord('PADDRIGHT');picked(nil);BC.RefreshParty(false)
+eq(cursor:IsVisible(),true,'arrow stays for hard target')
+eq(cursor.prompt:IsVisible(),false,'no misleading prompt without a mode')
+eq(cursor.up:IsVisible(),false,'no up hint without a mode');eq(cursor.down:IsVisible(),false,'no down hint without a mode')
+combat=true;count=0;BC.RefreshParty(true);step(lb,'PADDUP');step(rb,'PADDUP')
+eq(art(lb,2).shown,false,'leaving group blanks previous');eq(art(rb,2).shown,false,'leaving group blanks next')
+combat=false;BC.ApplyParty();nativeTarget='enemy';combat=true;count=2;BC.RefreshParty(true)
+step(rb,'PADDUP','party1');step(rb,'PADDUP','party2');step(lb,'PADDUP','party1')
+assert(not ClearTarget and not CastSpell and not ControllerForever)
 print('Friends: '..checks..' checks passed ('..(client and 'client secure wrappers, driver, action bar, targeting and casting' or 'mock')..')')

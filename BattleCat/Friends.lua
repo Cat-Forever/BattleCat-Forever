@@ -1,11 +1,11 @@
 local _, BC = ...
-local header, gate, watch, pending, resetting
+local header, gate, rightGate, watch, pending, resetting
 local axis = "GamePadStickAxisButtons"
 local borrowedAxis
 local speeds = { .2, .1, 1/15 }
 
 -- Only the four plain slots on the top bar. Let the client choose the bar
--- first, so menus, RB, LT/RT and LT+RT never need rebinding or forwarding.
+-- first, so menus, LT/RT and LT+RT never need rebinding or forwarding.
 -- The client sends release to the original owner, even after a mode change.
 function BC.PartyButton(pos, stance)
     if pos > 4 then return "" end
@@ -47,9 +47,23 @@ local move = [[
     local solo = self:GetAttribute("solo") and not PlayerInGroup()
     local grid = solo and "solo-" or ""
     local cols = self:GetAttribute(grid .. "columns")
-    local nextUnit, focus
-    if solo and cols == 1 and side then return end
-    if not solo and cols == 1 and side ~= (self:GetAttribute("across") == true) then
+    local nextUnit, focus, restore
+    local shortcut = side ~= (self:GetAttribute(grid .. "across") == true)
+    if solo and self:GetAttribute("solo-party") and shortcut then
+        -- Simulate self and focus on slots 1 and 2. The actual recipient
+        -- stays player and the live party cursor is never touched.
+        if not pad then return end
+        if sign > 0 then
+            nextUnit = 1
+        elseif self:GetAttribute("solo-return") then
+            nextUnit = self:GetAttribute("solo-return")
+        else
+            restore = self:GetAttribute("solo-cursor")
+            nextUnit = 2
+        end
+    elseif solo and cols == 1 and side then
+        return
+    elseif not solo and cols == 1 and shortcut then
         if not pad then return end
         if sign > 0 then
             nextUnit = self:GetAttribute("me")
@@ -81,7 +95,9 @@ local move = [[
         end
     end
     if nextUnit and (solo or focus or SecureCmdOptionParse("[@" .. nextUnit .. ",help] yes")) then
-        if not solo then
+        if solo then
+            self:SetAttribute("solo-return", restore)
+        else
             self:SetAttribute("manual", true)
             self:SetAttribute("focus", focus)
         end
@@ -90,20 +106,63 @@ local move = [[
     end
 ]]
 
--- The shoulder bar rewrites or even disables its children each time it is
--- shown. Own bindings on a secure child for exactly the lifetime of that bar.
+-- Only the two shoulder + Up chords hard-target. Use a separate secure
+-- target button so neither the soft cursor nor the saved mode is changed.
+local quick = [[
+    if not down then return false end
+    control:CallMethod("ConsumeShoulder")
+    local kind = PlayerInGroup()
+    if not kind then return false end
+    local sign = button == "LeftButton" and -1 or 1
+    local current = control:GetAttribute("quick")
+    if not SecureCmdOptionParse("[@target,help] yes") then current = nil end
+    local synced = control:GetAttribute("roster") == kind
+    local col, row, count
+    if synced then
+        local from = current or control:GetAttribute("me") or "player"
+        col = control:GetAttribute("col-" .. from) or 1
+        row = control:GetAttribute("row-" .. from) or 1
+        count = control:GetAttribute("height-" .. col) or 1
+    else
+        -- Joined or changed group type in combat before a layout rebuild.
+        count = kind == "raid" and 40 or 5
+        row = current and control:GetAttribute("quick-row") or 1
+    end
+    for i = 1, count do
+        row = row + sign
+        if row < 1 then row = count elseif row > count then row = 1 end
+        local unit
+        if synced then unit = control:GetAttribute("cell-" .. col .. "-" .. row)
+        elseif kind == "raid" then unit = "raid" .. row
+        else unit = row == 1 and "player" or "party" .. (row - 1) end
+        if unit and SecureCmdOptionParse("[@" .. unit .. ",help] yes") then
+            control:SetAttribute("quick", unit)
+            control:SetAttribute("quick-row", row)
+            control:SetAttribute("manual", nil)
+            self:SetAttribute("unit", unit)
+            return nil, true
+        end
+    end
+    return false
+]]
+
+-- Scope overrides to the lifetime of the physical shoulder bar. Consume
+-- even empty presses so releasing the shoulder cannot select a nearby unit.
 local chords = [[
+    local right = self:GetAttribute("right")
     for _, p in ipairs(newtable("", self:GetAttribute("modifier"))) do
-        self:SetBindingClick(true, p .. "PADDLEFT",  "BattleCatPartySwitch", "LeftButton")
-        self:SetBindingClick(true, p .. "PADDRIGHT", "BattleCatPartySwitch", "RightButton")
-        self:SetBindingClick(true, p .. "PADDUP",    "BattleCatPartySwitch", "MiddleButton")
-        self:SetBindingClick(true, p .. "PADDDOWN",  "BattleCatPartySwitch", "MiddleButton")
+        self:SetBindingClick(true, p .. "PADDUP", "BattleCatPartyQuick", right and "RightButton" or "LeftButton")
+        if not right then
+            self:SetBindingClick(true, p .. "PADDLEFT",  "BattleCatPartySwitch", "LeftButton")
+            self:SetBindingClick(true, p .. "PADDRIGHT", "BattleCatPartySwitch", "RightButton")
+            self:SetBindingClick(true, p .. "PADDDOWN",  "BattleCatPartySwitch", "MiddleButton")
+        end
     end
 ]]
 local toggle = [[
     if not down then return end
     local h = self:GetFrameRef("owner")
-    h:CallMethod("ConsumeLB")
+    h:CallMethod("ConsumeShoulder")
     if button == "LeftButton" then h:RunAttribute("toggle", "dpad") end
     if button == "RightButton" then h:RunAttribute("toggle", "stick") end
 ]]
@@ -119,6 +178,7 @@ local switch = [[
             self:SetBindingClick(true, prefix .. "PADRSTICKDOWN", "BattleCatPartyStep", "Button4")
         end
     end
+    self:SetAttribute("solo-return", nil)
     if not mode then
         self:SetAttribute("focus", nil)
         self:SetAttribute("manual", nil)
@@ -240,7 +300,16 @@ local function paint()
     BC.DrawParty(BC.Gamepad() and header or nil, BC.PartyUnit())
 end
 
-local function build(h, lb)
+local function shoulderGate(bar, right)
+    local g = CreateFrame("Frame", nil, bar, "SecureHandlerShowHideTemplate")
+    g:Hide()
+    g:SetAttribute("right", right)
+    g:SetAttribute("_onshow", chords)
+    g:SetAttribute("_onhide", [[ self:ClearBindings() ]])
+    return g
+end
+
+local function build(h, lb, rb)
     header = h
     -- Some hybrid ranks are classified as damage spells by the client.
     -- Only make exceptions for direct casts with a party mode active.
@@ -251,7 +320,7 @@ local function build(h, lb)
         437138, 1237948, 1237949, 1237950, 1237951,        -- Revive
     }) do header:SetAttribute("assist-" .. id, true) end
     header.Paint = paint
-    header.ConsumeLB = function() GamepadTargetLogic:ConsumeModifier() end
+    header.ConsumeShoulder = function() GamepadTargetLogic:ConsumeModifier() end
     header:SetAttribute("recipient", recipient)
     header:SetAttribute("move", move)
     header:SetAttribute("toggle", switch)
@@ -267,14 +336,17 @@ local function build(h, lb)
     watch = cameraFilter()
     click("BattleCatPartySwitch", toggle)
     click("BattleCatPartyStep", flick)
-    gate = CreateFrame("Frame", nil, lb, "SecureHandlerShowHideTemplate")
-    gate:Hide()
-    gate:SetAttribute("_onshow", chords)
-    gate:SetAttribute("_onhide", [[ self:ClearBindings() ]])
-    header:HookScript("OnAttributeChanged", function(_, key, mode)
-        if key ~= "mode" then return end
-        if not resetting then BC.db.partyMode = mode or "off" end
-        setStick(mode == "stick")
+    local b = CreateFrame("Button", "BattleCatPartyQuick", UIParent, "SecureActionButtonTemplate")
+    b:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", -10, 0)
+    b:RegisterForClicks("AnyDown")
+    b:SetAttribute("useOnKeyDown", true)
+    b:SetAttribute("type", "target")
+    SecureHandlerWrapScript(b, "OnClick", header, quick, [[ self:SetAttribute("unit", nil) ]])
+    gate, rightGate = shoulderGate(lb, false), shoulderGate(rb, true)
+    header:HookScript("OnAttributeChanged", function(_, key, value)
+        if key ~= "mode" then return BC.PartyPress(key, value) end
+        if not resetting then BC.db.partyMode = value or "off" end
+        setStick(value == "stick")
         paint()
     end)
 end
@@ -297,14 +369,17 @@ function BC.RefreshParty(roster)
             BC.SyncRoster(header)
         end
     end
+    if not InCombatLockdown() then header:SetAttribute("quick", BC.GroupTarget(header)) end
     paint()
 end
 
-local function shoulderModifier()
-    -- The same physical LB can also emit an emulated keyboard modifier.
+local function configureGate(g, bar, shoulder)
+    local modifier
     for _, key in ipairs({"Shift", "Ctrl", "Alt"}) do
-        if C_CVar.GetCVar("GamePadEmulate" .. key) == "PADLSHOULDER" then return key:upper() .. "-" end
+        if C_CVar.GetCVar("GamePadEmulate" .. key) == shoulder then modifier = key:upper() .. "-"; break end
     end
+    if g:GetParent() ~= bar then g:Hide(); g:SetParent(bar) end
+    if g:GetAttribute("modifier") ~= modifier then g:Hide(); g:SetAttribute("modifier", modifier) end
 end
 
 function BC.ApplyParty()
@@ -319,22 +394,23 @@ function BC.ApplyParty()
         local page = GamepadMainActionBarFrame and GamepadMainActionBarFrame.PageUnit
         local bars = page and page.actionBars
         if not (bars and bars.topBar and GamepadTargetLogic and SecureStateDriverManager) then return end
-        local lb = C_CVar.GetCVar("GamepadSwapTargetModifiers") == "1" and bars.hostileTargetingBar or bars.friendlyTargetingBar
-        if not lb or lb:IsForbidden() then return end
+        local lb, rb = bars.friendlyTargetingBar, bars.hostileTargetingBar
+        if C_CVar.GetCVar("GamepadSwapTargetModifiers") == "1" then lb, rb = rb, lb end
+        if not lb or not rb or lb:IsForbidden() or rb:IsForbidden() then return end
         if not header then
             local h = BC.ConnectActions()
             if not h then return end
-            build(h, lb)
+            build(h, lb, rb)
         end
-        if gate:GetParent() ~= lb then gate:Hide(); gate:SetParent(lb) end
-        local modifier = shoulderModifier()
-        if gate:GetAttribute("modifier") ~= modifier then gate:Hide(); gate:SetAttribute("modifier", modifier) end
+        configureGate(gate, lb, "PADLSHOULDER")
+        configureGate(rightGate, rb, "PADRSHOULDER")
         local form = bars.stanceBar
         local plain = form and form:GetParent() == page.TopCenteredAnchor
         header:SetAttribute("plainForm", plain)
-        BC.CreatePartyView(bars.topBar, lb, form, plain)
+        BC.CreatePartyView(bars.topBar, lb, rb, form, plain)
         BC.SetupSolo(header)
         BC.SyncRoster(header)
+        header:SetAttribute("quick", BC.GroupTarget(header))
         local state = C_GamePad.GetDeviceMappedState()
         local right = 2
         for i = 1, state and state.stickCount or 0 do
@@ -347,6 +423,7 @@ function BC.ApplyParty()
     if not header then return end
     if not pad then BC.HideSolo(header) end
     gate:SetShown(pad)
+    rightGate:SetShown(pad)
     local want = pad and BC.db.partyMode ~= "off" and BC.db.partyMode or nil
     if header:GetAttribute("mode") ~= want then
         resetting = true

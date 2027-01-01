@@ -4,8 +4,8 @@ local match = "SoftTargetMatchLocked"
 local previous, pending, inWorld
 local speeds = {normal = 1, fast = 2, fastest = 3}
 local defaults = { free = true, preview = true, lock = true, spin = true, harmful = false, size = 46, offset = 22,
-    speed = speeds.fast, partyMode = "off", solo = false }
-local bounds = { size = {16, 64}, offset = {-12, 80}, speed = {1, 3} }
+    speed = speeds.fast, partyMode = "off", solo = false, soloPreset = 2 }
+local bounds = { size = {16, 64}, offset = {-12, 80}, speed = {1, 3}, soloPreset = {1, #BC.soloSizes} }
 
 local function normalize(key, value)
     if key == "partyMode" then return (value == "stick" or value == "dpad") and value or "off" end
@@ -67,7 +67,7 @@ local function save(key, value, fromSettings)
     end
     if key == "free" or key == "reset" then applyFree(BC.db.free) end
     if key == "harmful" or key == "free" or key == "reset" then BC.ApplyCasting() end
-    if key == "speed" or key == "solo" or key == "reset" then BC.ApplyParty() end
+    if key == "speed" or key == "solo" or key == "soloPreset" or key == "reset" then BC.ApplyParty() end
     BC.RefreshMarkers(true)
     BC.RefreshPanel()
     if not fromSettings then BC.NotifyOptions(key) end
@@ -87,6 +87,16 @@ local function command(msg)
         save(key)
     elseif key == "speed" and speeds[arg] then
         save(key, speeds[arg])
+    elseif key == "solo" and tonumber(arg) then
+        local preset
+        for i, count in ipairs(BC.soloSizes) do
+            if count == tonumber(arg) then preset = i; break end
+        end
+        if not preset then tell(BC.L.help); return end
+        -- Apply the count and enable the preview in one layout pass.
+        BC.db.soloPreset = preset
+        save("solo", true)
+        BC.NotifyOptions("soloPreset")
     elseif bounds[key] and tonumber(arg) then
         save(key, arg)
     elseif type(defaults[key]) == "boolean" and (arg == "on" or arg == "off") then
@@ -99,7 +109,7 @@ local function command(msg)
     local function flag(v) return v and "|cff70ebc0ON|r" or "|cffaaaaaaOFF|r" end
     tell(BC.Status())
     tell(BC.CastStatus())
-    tell(BC.L.party .. ":  " .. BC.PartyStatus() .. "   " .. BC.L.solo .. " " .. flag(db.solo))
+    tell(BC.L.party .. ":  " .. BC.PartyStatus() .. "   " .. BC.L.solo .. " (" .. BC.soloSizes[db.soloPreset] .. ") " .. flag(db.solo))
     tell(("free %s   preview %s   lock %s   spin %s   size %d   offset %d"):format(
         flag(db.free), flag(db.preview), flag(db.lock), flag(db.spin), db.size, db.offset))
 end
@@ -144,6 +154,7 @@ local function init()
         EventRegistry:RegisterCallback("EditMode.Exit", editChanged, events)
     end
     events:RegisterEvent("PLAYER_LOGIN")
+    events:RegisterUnitEvent("UNIT_PORTRAIT_UPDATE", "player", "focus")
     SLASH_BATTLECAT1, SLASH_BATTLECAT2 = "/bcat", "/battlecat"
     SlashCmdList.BATTLECAT = command
     for _, name in ipairs({"PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_LOGOUT",
@@ -188,7 +199,7 @@ events:SetScript("OnEvent", function(self, event, arg)
         if pending or BC.CastPending() or BC.PartyPending() then queue(true) end
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ROLES_ASSIGNED" or event == "EDIT_MODE_LAYOUTS_UPDATED" then
         queue(false, true, true)
-    elseif event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_FOCUS_CHANGED" then
+    elseif event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_FOCUS_CHANGED" or event == "UNIT_PORTRAIT_UPDATE" then
         queue(false, true)
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         if inWorld and BC.CastingActive() then queue() end

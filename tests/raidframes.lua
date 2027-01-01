@@ -38,6 +38,8 @@ EditModeManagerFrame={
     GetRaidFrameIconScale=function()return 1 end,GetRaidFrameAuraOrganizationType=function()return 0 end,
 }
 function Frame:SetSize(w,h)self.w=w;self.h=h end
+function Frame:SetScale(scale)self.scale=scale end
+UIParent:SetSize(1280,720)
 function Frame:GetWidth()return self.w end
 function Frame:GetHeight()return self.h end
 function Frame:GetName()return self.frameName end
