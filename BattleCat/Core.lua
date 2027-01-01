@@ -2,10 +2,10 @@ local addonName, BC = ...
 local events = CreateFrame("Frame")
 local match = "SoftTargetMatchLocked"
 local previous, pending, inWorld
-local defaults = { free = true, preview = true, lock = true, spin = true, harmful = false, size = 46, offset = 22,
-    speed = 1, partyMode = "off", solo = false }
-local bounds = { size = {16, 64}, offset = {-12, 80}, speed = {1, 3} }
 local speeds = {normal = 1, fast = 2, fastest = 3}
+local defaults = { free = true, preview = true, lock = true, spin = true, harmful = false, size = 46, offset = 22,
+    speed = speeds.fast, partyMode = "off", solo = false }
+local bounds = { size = {16, 64}, offset = {-12, 80}, speed = {1, 3} }
 
 local function normalize(key, value)
     if key == "partyMode" then return (value == "stick" or value == "dpad") and value or "off" end
@@ -133,6 +133,9 @@ local function init()
     -- Upgrade the old default once, but preserve custom sizes and future 32s.
     if not db.largeMarkersV1 and db.size == 32 then db.size = defaults.size end
     db.largeMarkersV1 = true
+    -- Older versions saved Normal even when the slider was never touched.
+    if not db.fastStickV1 and db.speed == speeds.normal then db.speed = defaults.speed end
+    db.fastStickV1 = true
     for k in pairs(defaults) do db[k] = normalize(k, db[k]) end
     BattleCatSettings, BC.db = db, db
     if EventRegistry then

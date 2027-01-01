@@ -110,7 +110,7 @@ fire('ADDON_LOADED','BattleCat')
 fire('PLAYER_LOGIN')
 check(ns.db.size==(TEST_SIZE==40 and 40 or 46) and ns.db.spin==false and ns.db.lock,'saved settings normalized')
 check(ns.db.harmful==false and not ns.CastingActive(),'casting defaults off')
-check(ns.db.speed==1 and ns.db.partyMode=='off','normal stick, no picker on first load')
+check(ns.db.speed==2 and ns.db.partyMode=='off','fast stick, no picker on first load')
 check(ns.db.solo==false,'solo raid test defaults off')
 local cmd=assert(SlashCmdList.BATTLECAT)
 units.target,units.softenemy=A,B
@@ -259,9 +259,9 @@ end
 local size,offset=rows.BATTLECAT_SIZE,rows.BATTLECAT_OFFSET
 local speed=rows.BATTLECAT_SPEED
 rows.BATTLECAT_SOLO.set(true);check(ns.db.solo and rows.BATTLECAT_SOLO.get(),'solo option is saved')
-check(speed.default==1 and speed.options.high==3 and speed.options.format(1)==ns.L.speeds[1],'localized normal speed')
+check(speed.default==2 and speed.options.high==3 and speed.options.format(2)==ns.L.speeds[2],'localized fast default')
 cmd('speed fastest');check(speed.display==3 and ns.db.speed==3,'fastest command')
-speed.set(2);check(ns.db.speed==2,'speed slider')
+speed.set(1);check(ns.db.speed==1,'normal still selectable')
 check(size.options.low==16 and size.options.high==64 and size.default==46 and size.options.step==1,'size range')
 check(offset.options.low==-12 and offset.options.high==80 and offset.options.format(-5)=='-5','signed offset')
 size.set(41);offset.set(-5)
@@ -271,6 +271,15 @@ combat=true;rows.BATTLECAT_HARMFUL.set(true)
 check(ns.CastPending() and not ns.CastingActive(),'controller respects combat deferral')
 combat=false;signal('PLAYER_REGEN_ENABLED');check(ns.CastingActive(),'deferred controller change applied')
 cmd('size 63');check(size.display==63,'command updates native slider')
-cmd('reset');check(size.display==46 and offset.display==22 and speed.display==1 and rows.BATTLECAT_SOLO.display==false and rows.BATTLECAT_HARMFUL.display==false
+cmd('reset');check(size.display==46 and offset.display==22 and speed.display==2 and rows.BATTLECAT_SOLO.display==false and rows.BATTLECAT_HARMFUL.display==false
     and not ns.CastingActive() and marker:IsVisible(),'reset synchronizes native rows, sample and casting')
+BattleCatSettings={speed=1,partyMode='stick'}
+ns=loadAddon();fire('ADDON_LOADED','BattleCat')
+check(ns.db.speed==2 and ns.db.partyMode=='stick','upgrade saved normal without changing mode')
+SlashCmdList.BATTLECAT('speed normal')
+ns=loadAddon();fire('ADDON_LOADED','BattleCat')
+check(ns.db.speed==1,'normal chosen after upgrade survives reload')
+BattleCatSettings={speed=3}
+ns=loadAddon();fire('ADDON_LOADED','BattleCat')
+check(ns.db.speed==3,'preserve saved fastest')
 out(GetLocale()..': '..n..' checks passed')
