@@ -4,7 +4,7 @@
 
 《魔兽世界：无限》的手柄选目标插件。**金色实心倒三角**标出锁定的敌人，**蓝色空心倒三角**标出候选敌人。用右摇杆或方向键选择友方时，**薄荷绿实线框和金色指针**标出治疗对象，不用放开敌人。
 
-**v1.2.20** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
+**v1.3.3** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
 
 ![BattleCat 姓名板标记动效示意](Preview.gif)
 
@@ -20,11 +20,20 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 
 ## 使用
 
-锁定一只敌人后，将准星移向另一只。默认情况下蓝色标记跟随游戏原生的 `softenemy`，不改变你的按键或施法。两个目标重合时只显示金色标记。目标死亡、离开姓名板范围或姓名板不可访问时不显示标记。
+锁定一只敌人后，将准星移向另一只。默认情况下蓝色标记跟随游戏原生的 `softenemy`，标记本身不改变施法。两个目标重合时只显示金色标记。目标死亡、离开姓名板范围或姓名板不可访问时不显示标记。
 
 打开 **游戏菜单 → 选项 → 插件**，用十字键在左侧选中 **BattleCat**，按 **A** 进入右侧设置。上下选行，A 切换开关，左右调整标记大小和垂直偏移。面板上方同步预览标记并显示软目标和施法状态。也可输入 `/bcat` 或 `/battlecat` 打开同一页。
 
 设置按账号保存。键鼠界面保留锁定提示，不修改该界面的软目标。
+
+## 双击扳机动作条（预览）
+
+默认开启。使用原生手柄界面的**第 1 页**，轻按一下 LT 或 RT，松开后在约 0.32 秒内再按住同一扳机。LT + LT 对应**第 3 页左栏**，RT + RT 对应**第 3 页右栏**，每侧 8 格。松开恢复原生动作。单按和 LT + RT 保持原样。
+
+- **完整布局**：LT + LT 在 LT 左上方，RT + RT 在 RT 右上方。双击后只有对应扩展栏放大，日常使用时显示底光，不显示金边；普通栏保持收起尺寸，仍显示第 1 页技能。**简洁布局**：只在双击按住时原位显示。战斗中用高亮提示，不动态缩放受保护按钮。
+- **绑定**：在原生法术书选中技能进入绑定，或进入原生动作条编辑界面。在第 1 页双击并按住扳机，确认扩展栏出现亮金边后按方向键或 ABXY。编辑器显示完整布局，扩展栏只绘制图标，不接管原生焦点。松开扳机或关闭编辑器时恢复原生编辑槽位。无需另建配置；编辑的是第 3 页原来的槽位，在任一处修改都会影响另一处。
+- **限制**：只处理原生标准左右栏的手柄点击，不接管宠物、姿态替换栏。第 1 页对应格或扩展格为弹出菜单或蓄力动作时，请翻到原页使用。战斗中通过共享安全状态驱动约每 50 毫秒读取一次手柄，过快的轻触可能漏判。进出战斗或切界面时请松开扳机再操作。
+- 在 `/bcat` 设置中关闭「双击扳机动作条（预览）」，或用 `/bcat double off` 恢复原生操作。战斗中修改在脱战后生效。检测到 Gamepad UI Plus 或 Controller Forever 已加载时暂停此功能，不修改其他插件设置。
 
 ## 友方软目标
 
@@ -68,6 +77,7 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 
 | 命令 | 作用 |
 | --- | --- |
+| `/bcat double on` / `off` | 开关第 1 页双击扳机扩展栏（预览）。 |
 | `/bcat status` | 查看软目标实际状态及各项设置；战斗中也可用。 |
 | `/bcat free on` / `off` | 启用或释放独立软目标。关闭时也隐藏蓝色提示。战斗中的更改在脱战后应用。 |
 | `/bcat preview on` / `off` | 单独显示或隐藏蓝色提示，不改变软目标行为。 |
@@ -99,9 +109,11 @@ BattleCat is a standalone gamepad targeting addon for WoW: Forever. It marks you
 
 5. Enable **Solo raid test** under the preview. On **Test raid size**, press left/right or A to select 5, 10, 20 or 40 native raid frames bound to `player` (default 10). They use your raid layout settings and hide in groups or Edit Mode.
 
+6. **Double-tap bars (preview, on by default):** on page 1, double-tap and hold LT or RT to use or edit the corresponding eight slots on page 3. The slots are shared, not copied. Use the native spellbook or action editor to bind. `/bcat double off` disables it. Flyout and hold-release actions are not supported. The feature pauses when Gamepad UI Plus or Controller Forever is loaded.
+
 ## 美术与开发
 
 - 运行插件无需 Python。仓库已包含完整贴图。银渐层抱剑图标由 [ChatCat](https://github.com/Cat-Forever/ChatCat-Forever) 系列图标改绘，两个三角标记及动画由几何公式生成，不包含 Controller Forever 的代码或素材。
 - 如需重新生成素材，请安装 Pillow、NumPy。`python tools/paint_icon.py <ChatCat.png路径>` 重绘图标；`python tools/markers.py` 生成两套 128 帧动画贴图；`python tools/preview.py` 生成示意图（需要 Windows 微软雅黑）。
-- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.2.20.zip`。打包只使用 Python 标准库。
+- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.3.3.zip`。打包只使用 Python 标准库。
 - 离线测试使用 Lua 5.1：`lua tests/battlecat.lua`、`lua tests/casting.lua` 和 `lua tests/friends.lua`。可选：将 `FOREVER_UI` 指向本地解出的客户端 UI 目录 `Interface/AddOns`，让施法和友方测试加载原生 `SecureTemplates.lua`，友方测试还会加载 `SecureHandlers.lua` 和 `SecureStateDriver.lua`。离线模拟不能替代游戏实测。

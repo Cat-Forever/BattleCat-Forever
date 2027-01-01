@@ -202,9 +202,11 @@ local flick = [[
 local pulse = [[
     if newstate ~= 1 then return end
     local on = self:GetAttribute("mode") == "stick"
+    local double = self:GetAttribute("double") and self:GetAttribute("state-battle") == 1
     if self:GetAttribute("retime") then
         self:SetAttribute("retime", nil)
         local rate = on and self:GetAttribute("interval") or 0.2
+        if double then rate = 0.05 end
         local driver = self:GetFrameRef("clock")
         local current = driver:GetAttribute("updatetime") or 0.2
         local mine = self:GetAttribute("borrowed")
@@ -224,8 +226,20 @@ local pulse = [[
             end
         end
     end
-    if not on then return end
+    if not on and not double then return end
     self:SetAttribute("state-pulse", 0)
+    if double then
+        self:RunAttribute("sampleDouble")
+        if not on then return end
+        -- Share the faster combat clock without speeding up stick repeats.
+        local elapsed = (self:GetAttribute("stickElapsed") or 0) + 0.05
+        local interval = self:GetAttribute("interval")
+        if elapsed + 0.0001 < interval then
+            self:SetAttribute("stickElapsed", elapsed)
+            return
+        end
+        self:SetAttribute("stickElapsed", elapsed - interval)
+    end
     local state = GetGamePadState()
     local stick = state and state.sticks and state.sticks[self:GetAttribute("right")]
     local x, y = stick and stick.x or 0, stick and stick.y or 0

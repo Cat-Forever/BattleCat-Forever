@@ -4,7 +4,7 @@
 ## Notes-zhCN: 手柄友方软目标、敌方姓名板标记与可选的敌对技能软目标施法。输入 /bcat 设置。
 ## Notes-zhTW: 手把友方軟目標、敵方名條標記與可選的敵對技能軟目標施法。輸入 /bcat 設定。
 ## Author: StudentWan
-## Version: 1.2.20
+## Version: 1.3.3
 ## IconTexture: Interface\AddOns\BattleCat\Textures\BattleCat.tga
 ## SavedVariables: BattleCatSettings
 
@@ -12,6 +12,7 @@ Casting.lua
 Markers.lua
 Party.lua
 Friends.lua
+Double.lua
 Preview.xml
 Options.lua
 Core.lua

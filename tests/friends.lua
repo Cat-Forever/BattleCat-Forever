@@ -32,6 +32,7 @@ function UnitExists(u) return UnitGUID(u)~=nil end
 function UnitCanAssist(_,u) return UnitExists(u) and UnitGUID(u)~='enemy' end
 function UnitCanAttack(_,u) return UnitGUID(u)=='enemy' end
 function SecureCmdOptionParse(body)
+    if body=='[combat] 1; 0' then return combat and '1' or '0' end
     if body=='[group] hide; show' then return IsInGroup() and 'hide' or 'show' end
     for u,kind,result in body:gmatch('%[@(%w+),(%a+)[^%]]*%]%s*(%w+)') do
         if kind=='help' and UnitCanAssist(nil,u) or kind=='harm' and UnitCanAttack(nil,u) then return result end
@@ -699,4 +700,7 @@ eq(art(lb,2).shown,false,'leaving group blanks previous');eq(art(rb,2).shown,fal
 combat=false;BC.ApplyParty();nativeTarget='enemy';combat=true;count=2;BC.RefreshParty(true)
 step(rb,'PADDUP','party1');step(rb,'PADDUP','party2');step(lb,'PADDUP','party1')
 assert(not ClearTarget and not CastSpell and not ControllerForever)
+combat=false
+function Frame:SetID(id)assert(not combat or depth>0);self.id=id end
+assert(loadfile('tests/double.lua'))(client,Frame,object,bar,device,BC,header,eq,tick,function(on)combat=on end)
 print('Friends: '..checks..' checks passed ('..(client and 'client secure wrappers, driver, action bar, targeting and casting' or 'mock')..')')

@@ -4,7 +4,7 @@ local match = "SoftTargetMatchLocked"
 local previous, pending, inWorld
 local speeds = {normal = 1, fast = 2, fastest = 3}
 local defaults = { free = true, preview = true, lock = true, spin = true, harmful = false, size = 46, offset = 22,
-    speed = speeds.fast, partyMode = "off", solo = false, soloPreset = 2 }
+    speed = speeds.fast, partyMode = "off", solo = false, soloPreset = 2, double = true }
 local bounds = { size = {16, 64}, offset = {-12, 80}, speed = {1, 3}, soloPreset = {1, #BC.soloSizes} }
 
 local function normalize(key, value)
@@ -68,6 +68,7 @@ local function save(key, value, fromSettings)
     if key == "free" or key == "reset" then applyFree(BC.db.free) end
     if key == "harmful" or key == "free" or key == "reset" then BC.ApplyCasting() end
     if key == "speed" or key == "solo" or key == "soloPreset" or key == "reset" then BC.ApplyParty() end
+    if key == "double" or key == "reset" then BC.ApplyDouble() end
     BC.RefreshMarkers(true)
     BC.RefreshPanel()
     if not fromSettings then BC.NotifyOptions(key) end
@@ -109,6 +110,7 @@ local function command(msg)
     local function flag(v) return v and "|cff70ebc0ON|r" or "|cffaaaaaaOFF|r" end
     tell(BC.Status())
     tell(BC.CastStatus())
+    tell(BC.L.double .. ":  " .. BC.DoubleStatus())
     tell(BC.L.party .. ":  " .. BC.PartyStatus() .. "   " .. BC.L.solo .. " (" .. BC.soloSizes[db.soloPreset] .. ") " .. flag(db.solo))
     tell(("free %s   preview %s   lock %s   spin %s   size %d   offset %d"):format(
         flag(db.free), flag(db.preview), flag(db.lock), flag(db.spin), db.size, db.offset))
@@ -130,6 +132,7 @@ local function queue(input, repaint, roster)
             applyFree(BC.db.free)
             BC.ApplyCasting()
             BC.ApplyParty()
+            BC.ApplyDouble()
         elseif draw or rebuild then
             BC.RefreshParty(rebuild)
         end
@@ -183,10 +186,12 @@ events:SetScript("OnEvent", function(self, event, arg)
         if not BC.category then self:RegisterEvent("ADDON_LOADED") end
     elseif event == "PLAYER_LOGOUT" then
         inWorld = false
+        BC.LeaveDouble()
         BC.LeaveParty()
         applyFree(false)
     elseif event == "PLAYER_LEAVING_WORLD" then
         inWorld = false
+        BC.LeaveDouble()
         BC.LeaveParty()
         BC.Detach()
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -196,7 +201,7 @@ events:SetScript("OnEvent", function(self, event, arg)
         or event == "GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED" then
         queue(true)
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if pending or BC.CastPending() or BC.PartyPending() then queue(true) end
+        if pending or BC.CastPending() or BC.PartyPending() or BC.DoublePending() then queue(true) end
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ROLES_ASSIGNED" or event == "EDIT_MODE_LAYOUTS_UPDATED" then
         queue(false, true, true)
     elseif event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_FOCUS_CHANGED" or event == "UNIT_PORTRAIT_UPDATE" then

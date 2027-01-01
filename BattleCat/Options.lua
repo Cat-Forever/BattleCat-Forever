@@ -20,7 +20,7 @@ local L = {
     disabled = "The game or another addon has disabled soft targeting while locked.",
     conflict = "Independent targeting is unavailable. Check other targeting addons.",
     active = "|cff76ebc7Independent soft targeting is active.|r",
-    help = "/bcat   •   /bcat free|preview|lock|spin|harmful on|off   •   /bcat solo on|off|5|10|20|40   •   /bcat size 46   •   /bcat offset 22   •   /bcat speed normal|fast|fastest   •   /bcat reset",
+    help = "/bcat   •   /bcat free|preview|lock|spin|harmful|double on|off   •   /bcat solo on|off|5|10|20|40   •   /bcat size 46   •   /bcat offset 22   •   /bcat speed normal|fast|fastest   •   /bcat reset",
 }
 if locale == "zhCN" then
     L = {
@@ -66,6 +66,19 @@ elseif locale == "zhTW" then
         conflict = "獨立軟目標未生效，請檢查其他選敵插件的設定。",
         active = "|cff76ebc7獨立軟目標已生效。|r", help = L.help,
     }
+end
+if locale == "zhCN" then
+    L.double = "双击扳机动作条（预览）"
+    L.doubleTip = "第 1 页双击 LT 或 RT 并按住第二下，使用或编辑第 3 页同侧的 8 个技能。完整模式常驻两侧，简洁模式按需显示。战斗中更改需脱战生效。"
+    L.doubleConflict = "另一个手柄插件已加载，双击功能暂停。"
+elseif locale == "zhTW" then
+    L.double = "連按兩次扳機快捷列（預覽）"
+    L.doubleTip = "在第 1 頁連按兩次 LT 或 RT 並按住第二下，使用或編輯第 3 頁同側的 8 個技能。戰鬥中變更需脫戰生效。"
+    L.doubleConflict = "另一個手把插件已載入，暫停此功能。"
+else
+    L.double = "Double-tap bars (preview)"
+    L.doubleTip = "On page 1, double-tap LT or RT and hold to use or edit that side of page 3. Changes apply after combat."
+    L.doubleConflict = "Paused while another controller addon is loaded."
 end
 BC.L = L
 
@@ -217,6 +230,7 @@ local function legacyCanvas()
     stepper("speed", 28, 485)
     check("solo", 292, 483)
     stepper("soloPreset", 296, 518)
+    check("double", 24, 518)
     return Settings.RegisterCanvasLayoutCategory(panel, name)
 end
 
@@ -266,6 +280,7 @@ function BC.CreateOptions(defaults, bounds)
         add("offset")
         add("harmful", L.castNeedsPad .. " " .. L.tip)
         add("speed", L.partyTip)
+        add("double", L.doubleTip)
     elseif Settings.RegisterCanvasLayoutCategory then
         BC.category = legacyCanvas()
     else

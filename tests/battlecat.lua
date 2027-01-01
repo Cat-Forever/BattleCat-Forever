@@ -273,6 +273,9 @@ check(marker and marker==sample.hard and sample.status.text==ns.L.active,'reusab
 for _,key in ipairs({'FREE','PREVIEW','LOCK','SPIN','HARMFUL','SOLO'}) do
     check(rows['BATTLECAT_'..key].checkbox,'native checkbox: '..key)
 end
+check(ns.db.double and rows.BATTLECAT_DOUBLE.default,'double bars enabled on preview build')
+cmd('double off');check(not ns.db.double and not rows.BATTLECAT_DOUBLE.display,'disable double bars')
+rows.BATTLECAT_DOUBLE.set(true);check(ns.db.double,'restore double bars from settings')
 local size,offset=rows.BATTLECAT_SIZE,rows.BATTLECAT_OFFSET
 local speed=rows.BATTLECAT_SPEED
 local preset=rows.BATTLECAT_SOLOPRESET
