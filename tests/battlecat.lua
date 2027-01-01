@@ -18,7 +18,7 @@ function CreateFrame(t, _, parent)
     frames[#frames+1]=frame
     return frame
 end
-for _,method in ipairs({'SetSnapToPixelGrid','SetTexelSnappingBias','SetAllPoints','SetFrameStrata',
+for _,method in ipairs({'SetSnapToPixelGrid','SetTexelSnappingBias','SetAllPoints',
     'SetHitRectInsets','SetJustifyH','SetWidth','SetColorTexture','SetAlpha','EnableMouse'}) do f[method]=noop end
 function f:CreateTexture() return object('Texture',self) end
 function f:CreateFontString() return object('FontString',self) end
@@ -40,6 +40,8 @@ function f:IsVisible() return self.visible and (not self.parent or self.parent:I
 function f:IsForbidden() return self.forbidden end
 function f:SetPoint(_,anchor,_,x,y) self.relative,self.dy=anchor,y end
 function f:ClearAllPoints() self.relative=nil end
+function f:SetFrameStrata(strata) self.strata=strata end
+function f:GetFrameStrata() return self.strata or (self.parent and self.parent:GetFrameStrata()) or 'MEDIUM' end
 function f:SetFrameLevel(x) self.level=x end
 function f:GetFrameLevel() return self.level end
 function f:SetSize(x,y) self.width,self.height=x,y end
@@ -117,8 +119,12 @@ units.target,units.softenemy=A,B
 signal('PLAYER_ENTERING_WORLD')
 check(#writes==1 and cv.SoftTargetMatchLocked=='0','independent mode')
 check(gold.relative==A.UnitFrame.healthBar and blue.relative==B.UnitFrame.healthBar,'two distinct plates')
+check(gold:GetFrameStrata()=='LOW' and blue:GetFrameStrata()=='LOW','both world markers below MEDIUM map and bags')
+check(gold:GetFrameLevel()>blue:GetFrameLevel(),'gold still wins when the markers overlap')
 check(gold:IsVisible() and blue:IsVisible() and not gold.scripts.OnUpdate,'static setting')
 cmd('');check(panel:IsVisible(),'options open')
+check(panel.hard:GetFrameStrata()==panel:GetFrameStrata() and panel.soft:GetFrameStrata()==panel:GetFrameStrata(),
+    'settings samples stay on their panel')
 cmd('spin on');check(gold.scripts.OnUpdate and blue.scripts.OnUpdate and not gold.icon:IsShown(),'spin')
 -- Run the actual marker callback at the apex and for the full 57s joint cycle.
 -- At 57 seconds both the 0.95s hop and the 3s atlas loop come back to zero.
@@ -161,6 +167,7 @@ units.target=B
 fire('PLAYER_TARGET_CHANGED');fire('NAME_PLATE_UNIT_ADDED','nameplate2');fire('PLAYER_SOFT_ENEMY_CHANGED')
 check(#timers==1,'batched events');flush()
 check(gold.plate==B and blue.plate==A,'swap')
+check(gold:GetFrameStrata()=='LOW' and blue:GetFrameStrata()=='LOW','animation and target swaps keep markers below panels')
 check(gold.atlas.cell==0 and gold.atlas.dy==0 and blue.atlas.cell==0 and blue.atlas.dy==0,'face-on after swap')
 fire('NAME_PLATE_UNIT_REMOVED','nameplate2')
 check(not gold:IsVisible() and not gold.relative and blue:IsVisible(),'immediate detach')

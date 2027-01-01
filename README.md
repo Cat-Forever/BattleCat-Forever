@@ -4,7 +4,7 @@
 
 《魔兽世界：无限》的手柄选目标插件。**金色实心倒三角**标出锁定的敌人，**蓝色空心倒三角**标出候选敌人。用右摇杆或方向键选择友方时，**薄荷绿边框**标出治疗对象，不用放开敌人。
 
-**v1.2.6** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
+**v1.2.7** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
 
 ![BattleCat 姓名板标记动效示意](Preview.gif)
 
@@ -59,7 +59,7 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 
 ## 标记外观
 
-两个标记均为圆角倒三角，金色实心、蓝色镂空，无装饰、无扫光。绕竖轴匀速转动（60°/秒），每 0.95 秒上下轻跳一次。每次换目标从正面开始。设置中的「标记动画」可同时切换到静态。1.0.0 的默认大小 32 自动升级为 46，其他自定义大小保留。
+两个标记均为圆角倒三角，金色实心、蓝色镂空，无装饰、无扫光。姓名板标记显示在原生地图和背包窗口下方，不影响设置页中的预览。绕竖轴匀速转动（60°/秒），每 0.95 秒上下轻跳一次。每次换目标从正面开始。设置中的「标记动画」可同时切换到静态。1.0.0 的默认大小 32 自动升级为 46，其他自定义大小保留。
 
 ## 聊天命令
 
@@ -100,5 +100,5 @@ BattleCat is a standalone gamepad targeting addon for WoW: Forever. It marks you
 - 运行插件无需 Python。仓库已包含完整贴图。银渐层抱剑图标由 [ChatCat](https://github.com/Cat-Forever/ChatCat-Forever) 系列图标改绘，两个三角标记及动画由几何公式生成，不包含 Controller Forever 的代码或素材。
 - 如需重新生成素材，请安装 Pillow、NumPy。`python tools/paint_icon.py <ChatCat.png路径>` 重绘图标；`python tools/markers.py` 生成两套 128 帧动画贴图；`python tools/preview.py` 生成示意图（需要 Windows 微软雅黑）。
 - `python tools/party.py` 用几何图形绘制友方选择图标，输出 `Party.tga`，不需要任何输入素材。
-- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.2.6.zip`。打包只使用 Python 标准库。
+- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.2.7.zip`。打包只使用 Python 标准库。
 - 离线测试使用 Lua 5.1：`lua tests/battlecat.lua`、`lua tests/casting.lua` 和 `lua tests/friends.lua`。可选：将 `FOREVER_UI` 指向本地解出的客户端 UI 目录 `Interface/AddOns`，让施法和友方测试加载原生 `SecureTemplates.lua`，友方测试还会加载 `SecureHandlers.lua` 和 `SecureStateDriver.lua`。离线模拟不能替代游戏实测。

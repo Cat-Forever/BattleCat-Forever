@@ -66,8 +66,10 @@ function BC.Style(m)
 end
 
 local lock, soft = BC.NewMarker(UIParent, true), BC.NewMarker(UIParent, false)
-lock:SetFrameStrata("HIGH")
-soft:SetFrameStrata("HIGH")
+-- Anchoring to a nameplate only follows its position. Keep the two world
+-- markers below MEDIUM panels; settings samples inherit their panel's strata.
+lock:SetFrameStrata("LOW")
+soft:SetFrameStrata("LOW")
 lock:SetFrameLevel(soft:GetFrameLevel() + 1)
 
 local function public(value)
