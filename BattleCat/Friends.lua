@@ -1,7 +1,6 @@
 local _, BC = ...
 local header, gate, rightGate, watch, pending, resetting
 local axis = "GamePadStickAxisButtons"
-local borrowedAxis
 local speeds = { .2, .1, 1/15 }
 
 -- Only the four plain slots on the top bar. Let the client choose the bar
@@ -184,6 +183,7 @@ local switch = [[
         self:SetAttribute("manual", nil)
     end
     self:SetAttribute("held", 0)
+    self:SetAttribute("stickElapsed", nil)
     self:SetAttribute("mode", mode)
     self:SetAttribute("retime", true)
     self:SetAttribute("state-pulse", 0)
@@ -254,13 +254,31 @@ local pulse = [[
     if abs(x) * 2 >= abs(y) then self:RunAttribute("move", x < 0 and 1 or 3) end
 ]]
 
+-- A native flyout closes on any button down. Removing a temporary override
+-- can read back as 0 while stick tilts still dismiss the flyout. Explicitly
+-- write both transitions, keeping the original across a failed exit or reload.
+local function writeAxis(value)
+    local ok, accepted = pcall(C_CVar.SetCVar, axis, value)
+    return ok and accepted ~= false and C_CVar.GetCVar(axis) == value
+end
+
+local function restoreAxis()
+    local saved = BC.db.stickAxisSaved
+    if not saved then return end
+    local current = C_CVar.GetCVar(axis)
+    if current and (current ~= "1" or writeAxis(saved)) then
+        BC.db.stickAxisSaved = nil
+    else
+        pending = true -- PLAYER_REGEN_ENABLED will reconcile even with mode off.
+    end
+end
+
 local function setStick(enabled)
     watch:SetShown(enabled)
+    if not enabled then return restoreAxis() end
     local value = C_CVar.GetCVar(axis)
-    if enabled and value and value ~= "1" then
-        if pcall(C_CVar.SetTempCVar, axis, "1") then borrowedAxis = C_CVar.GetCVar(axis) == "1" end
-    elseif not enabled and borrowedAxis then
-        if value ~= "1" or pcall(C_CVar.RemoveTempCVar, axis) then borrowedAxis = nil end
+    if value and value ~= "1" then
+        if writeAxis("1") then BC.db.stickAxisSaved = value else pending = true end
     end
 end
 
@@ -404,6 +422,8 @@ function BC.ApplyParty()
         return
     end
     pending = false
+    -- Also recover before building the bars, e.g. logging in on keyboard.
+    if not header or header:GetAttribute("mode") ~= "stick" then restoreAxis() end
     if pad then
         local page = GamepadMainActionBarFrame and GamepadMainActionBarFrame.PageUnit
         local bars = page and page.actionBars
@@ -453,7 +473,7 @@ function BC.ApplyParty()
 end
 
 function BC.LeaveParty()
-    if not header then return end
+    if not header then return restoreAxis() end
     if not InCombatLockdown() then BC.HideSolo(header) end
     setStick(false)
     BC.DrawParty(nil)

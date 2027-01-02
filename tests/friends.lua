@@ -52,7 +52,16 @@ function TargetUnit(unit)
 end
 SpellIsTargeting=no;CursorHasItem=no
 local cv={GamePadEmulateCtrl='PADRSHOULDER',GamePadStickAxisButtons='0',GamepadSwapTargetModifiers='0',GamePadEmulateShift='PADLSHOULDER'}
-C_CVar={GetCVar=function(k)return cv[k]end, SetTempCVar=function(k,v)cv[k]=v end,
+-- Model the regression: removing a temporary layer can read back as 0
+-- without an explicit reset of stick-to-button input.
+local axisWrites={}
+local function writeAxis(k,v)
+    assert(k=='GamePadStickAxisButtons')
+    axisWrites[#axisWrites+1]=v
+    cv[k]=v
+    return true
+end
+C_CVar={GetCVar=function(k)return cv[k]end,SetCVar=writeAxis,SetTempCVar=writeAxis,
     RemoveTempCVar=function(k)cv[k]='0' end}
 local right={x=0,y=0}
 local device={stickCount=3,sticks={{x=0,y=1},{x=0,y=0},right}}
@@ -314,6 +323,9 @@ end
 local BC={db={speed=1,partyMode='off',free=false,harmful=false,solo=false,soloPreset=2},path='',L={solo='Solo raid test'},Gamepad=function()return pad end}
 for _,file in ipairs({'Casting','Party','Friends'}) do assert(loadfile('BattleCat/'..file..'.lua'))('BattleCat',BC) end
 local function picked(u)eq(BC.PartyUnit(),u,'selection');if u then eq(header:RunAttribute('recipient'),u,'cast matches highlight')end end
+pad=false;BC.db.stickAxisSaved='0';cv.GamePadStickAxisButtons='1';BC.ApplyParty()
+eq(cv.GamePadStickAxisButtons,'0','retry saved exit without gamepad bars after reload')
+eq(BC.db.stickAxisSaved,nil,'forget verified recovery');pad=true
 combat=true;BC.ApplyParty();eq(header,nil,'login in combat waits')
 combat=false;BC.ApplyParty();BC.ApplyParty();tick();picked(nil)
 local function art(b,i)
@@ -504,7 +516,34 @@ BC.db.free=true;BC.db.harmful=true;BC.ApplyCasting();combat=true
 native(lt,1,92,'softenemy');native(lt,1,91,'party1')
 chord('PADDLEFT');tick();eq(SecureStateDriverManager.attrs.updatetime,.2,'clock restored')
 eq(bindings.PADRSTICKRIGHT,nil,'release stick');eq(cv.GamePadStickAxisButtons,'0','restore axis')
+eq(axisWrites[#axisWrites],'0','D-pad switch explicitly restores axis input')
 chord('PADDLEFT');picked(nil);native(top,2,91,nil);native(lt,1,92,'softenemy')
+do
+    local before=#axisWrites
+    chord('PADDRIGHT')
+    pass:fire('OnGamePadStick','Right',0,-1,1);eq(stop:IsVisible(),true,'camera capture armed')
+    header.attrs.stickElapsed=.04
+    chord('PADDRIGHT');picked(nil)
+    eq(table.concat(axisWrites,',',before+1),'1,0','direct exit explicitly restores axis input')
+    eq(header.attrs.stickElapsed,nil,'no partial repeat on next activation')
+    eq(pass:IsVisible() or stop:IsVisible(),false,'release camera even during a push')
+    for key in pairs(bindings) do assert(not key:find('PADRSTICK'),key) end
+    cv.GamePadStickAxisButtons='1';before=#axisWrites
+    chord('PADDRIGHT');chord('PADDRIGHT')
+    eq(#axisWrites,before,'leave an existing stick-button setting alone')
+    cv.GamePadStickAxisButtons='0'
+    chord('PADDRIGHT');before=#axisWrites;cv.GamePadStickAxisButtons='0';chord('PADDRIGHT')
+    eq(#axisWrites,before,'respect external change while active')
+    eq(BC.db.stickAxisSaved,nil,'no stale ownership after external change')
+    for _,refuse in ipairs({function()error('blocked')end,function()return false end,function()return true end})do
+        combat=true;chord('PADDRIGHT');C_CVar.SetCVar=refuse;chord('PADDRIGHT')
+        eq(cv.GamePadStickAxisButtons,'1','simulated refused restore')
+        eq(BC.PartyPending(),true,'restore still pending until verified')
+        C_CVar.SetCVar=writeAxis;combat=false;BC.ApplyParty()
+        eq(cv.GamePadStickAxisButtons,'0','restore after combat even when already off')
+        eq(BC.PartyPending(),false,'successful retry clears pending')
+    end
+end
 combat=false
 stance:SetParent(page.TopCenteredAnchor);BC.ApplyParty();chord('SHIFT-PADDLEFT')
 icons(stance,1,true)
