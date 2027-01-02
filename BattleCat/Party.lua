@@ -374,10 +374,32 @@ local function overlay(bar, i, role)
     return f
 end
 
+-- Keep native buttons shown and updating. Their level-500 count text and
+-- out-of-bounds flyout arrows inherit alpha, while our sibling art does not.
+local function muteArt(group, mute)
+    for region, saved in pairs(group.muted) do
+        if mute then
+            group.muted[region] = region:GetAlpha()
+            region:SetAlpha(0)
+        elseif saved then
+            if region:GetAlpha() == 0 then region:SetAlpha(saved) end
+            group.muted[region] = false
+        end
+    end
+end
+
 local pressRims = {}
 local function cluster(bar, prefix)
-    local group = {}
+    -- The badge belongs to the bar, not the navigation overlay: Healing
+    -- Stick leaves the four normal action buttons visible.
+    local badge = bar:CreateTexture(nil, "OVERLAY")
+    badge:Hide()
+    badge:SetTexture(BC.path .. "PartyMode.tga")
+    badge:SetSize(52, 26)
+    badge:SetPoint("CENTER", bar.actionButtons[2], "TOP", 0, 12)
+    local group = {badge=badge, muted={}}
     for i = 1, 4 do
+        group.muted[bar.actionButtons[i]] = false
         group[i] = overlay(bar, i, "navigation")
         pressRims[prefix .. i] = group[i].rim
     end
@@ -385,7 +407,17 @@ local function cluster(bar, prefix)
 end
 
 -- Match the live line and the five-member practice shortcuts in Friends.move.
-local function drawKeys(group, show, focusKey, selfKey, hasFocus)
+local function drawKeys(group, mode, focusKey, selfKey, hasFocus)
+    local show = mode == "dpad"
+    if group.mode ~= mode then
+        muteArt(group, show)
+        group.mode = mode
+        if mode then
+            local top = show and 0 or .5
+            group.badge:SetTexCoord(0, 1, top, top + .5)
+        end
+        group.badge:SetShown(mode ~= nil)
+    end
     for i, key in ipairs(group) do
         key:SetShown(show)
         if show then
@@ -423,14 +455,7 @@ local function showShoulder(group, show)
     group.shown = show
     group.left:SetShown(show)
     group.right:SetShown(show)
-    for texture, alpha in pairs(group.muted) do
-        if show then
-            group.muted[texture] = texture:GetAlpha()
-            texture:SetAlpha(0)
-        elseif alpha then
-            texture:SetAlpha(alpha)
-        end
-    end
+    muteArt(group, show)
 end
 
 local cursor, keys, formKeys, switches
@@ -451,8 +476,10 @@ local function makeCursor()
     f:EnableMouse(false)
     f:SetFrameStrata(PARTY_STRATA)
     f:SetFrameLevel(HINT_LEVEL)
+    f.edges = {}
     for _, edge in ipairs({"TOP", "BOTTOM", "LEFT", "RIGHT"}) do
         local line = f:CreateTexture(nil, "ARTWORK")
+        f.edges[#f.edges + 1] = line
         line:SetColorTexture(.25, 1, .72, 1)
         if edge == "TOP" or edge == "BOTTOM" then
             line:SetHeight(2)
@@ -611,11 +638,17 @@ function BC.DrawParty(h, unit)
         selfKey = focusKey + 2
         hasFocus = SecureCmdOptionParse("[@focus,help] yes") ~= nil
     end
-    drawKeys(keys, dpad, focusKey, selfKey, hasFocus)
-    if formKeys then drawKeys(formKeys, dpad and h:GetAttribute("plainForm"), focusKey, selfKey, hasFocus) end
+    drawKeys(keys, mode, focusKey, selfKey, hasFocus)
+    if formKeys then
+        local formMode = h and h:GetAttribute("plainForm") and mode or nil
+        drawKeys(formKeys, formMode, focusKey, selfKey, hasFocus)
+    end
     cursor:ClearAllPoints()
-    -- Yield the highlight to the native LB raid navigator, not vice versa.
-    if not mode or not unit or (GroupTargeting and GroupTargeting:IsActive()) then cursor:Hide(); return end
+    -- Idle is a position hint, not a casting unit. It must never enter
+    -- PartyUnit or the secure recipient used by spell buttons.
+    if active and not mode then unit = h:GetAttribute("cursor") or "player" end
+    if not active or not unit or (GroupTargeting and GroupTargeting:IsActive()) then cursor:Hide(); return end
+    for _, edge in ipairs(cursor.edges) do edge:SetShown(mode ~= nil) end
     local f, token
     if slot then f, token = soloFrames[slot], slot else f, token = findFrame(unit) end
     local whole = slot or (token and compact)

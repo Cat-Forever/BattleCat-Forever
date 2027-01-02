@@ -151,6 +151,9 @@ Frame.AddMaskTexture=noop
 Frame.SetJustifyH=noop
 function Frame:SetAlpha(a)self.alpha=a end
 function Frame:GetAlpha()return self.alpha or 1 end
+function Frame:GetEffectiveAlpha()
+    return self:GetAlpha() * (self.parent and self.parent:GetEffectiveAlpha() or 1)
+end
 function Frame:SetAtlas(a)
     self.atlas=assert(a)
     if a=='Navigation-Tracked-Arrow' then cursor=self.parent end
@@ -281,6 +284,16 @@ local function bar(start)
 end
 local top,lt,rt,both,lb,rb=bar(0),bar(8),bar(16),bar(24),bar(32),bar(40)
 local stance=bar(48)
+-- Counts sit above the navigation rim; the flyout arrow extends beyond it.
+for _,b in ipairs({top,stance})do
+    for _,i in ipairs({1,3})do
+        local f=b.actionButtons[i]
+        f.TextOverlayContainer=object(f);f.TextOverlayContainer:SetFrameLevel(500)
+        f.Count=object(f.TextOverlayContainer);f.Count:SetText(i==1 and '59' or '30')
+    end
+    b.actionButtons[4].Arrow=object(b.actionButtons[4])
+    b.actionButtons[4]:SetAlpha(.75)
+end
 -- The native flyout path runs before the secure action. Changing the click
 -- suffix alone must NOT make these tests pass. Use the real cache refresh
 -- and click routing when FOREVER_UI is available; stub rendering only.
@@ -367,7 +380,7 @@ local function native(b,i,spell,unit)
     eq(f.attrs['*unit1'],nil,'native button cleanup')
     assert(not f.attrs['*type-BattleCatClear'] and not f.attrs['*unit-BattleCatClear'],'clear action leaked')
 end
-local BC={db={speed=1,partyMode='off',free=false,harmful=false,solo=false,soloPreset=2},path='',L={solo='Solo raid test'},Gamepad=function()return pad end}
+local BC={db={speed=1,free=false,harmful=false,solo=false,soloPreset=2},path='',L={solo='Solo raid test'},Gamepad=function()return pad end}
 for _,file in ipairs({'Casting','Party','Friends'}) do assert(loadfile('BattleCat/'..file..'.lua'))('BattleCat',BC) end
 local function picked(u)eq(BC.PartyUnit(),u,'selection');if u then eq(header:RunAttribute('recipient'),u,'cast matches highlight')end end
 pad=false;BC.db.stickAxisSaved='0';cv.GamePadStickAxisButtons='1';BC.ApplyParty()
@@ -377,6 +390,34 @@ combat=true;BC.ApplyParty();eq(header,nil,'login in combat waits')
 combat=false;BC.ApplyParty();BC.ApplyParty();tick();picked(nil)
 local function art(b,i)
     for _,child in ipairs(b.children)do if child.cover==b.actionButtons[i] then return child end end
+end
+local function badge(bar, mode)
+    local found
+    for _,child in ipairs(bar.children)do
+        if child.path=='PartyMode.tga' then
+            assert(not found,'only one mode badge per cluster')
+            found=child
+        end
+    end
+    assert(found,'missing mode badge')
+    eq(found.anchor,bar.actionButtons[2],'badge follows the top key')
+    eq(found.relative,'TOP','above the key');eq(found.dx,0,'centred on the D-pad')
+    eq(found:IsVisible(),mode~=nil,'only active modes show a badge')
+    local dpad=mode=='dpad'
+    local buttons=bar.actionButtons
+    eq(buttons[4].Arrow:GetEffectiveAlpha(),dpad and 0 or .75,'flyout triangle follows native art')
+    for _,i in ipairs({1,3})do
+        eq(buttons[i].Count:GetEffectiveAlpha(),dpad and 0 or 1,'no native count over navigation')
+    end
+    for i=1,4 do
+        eq(buttons[i]:IsVisible(),true,'keep the native input button live')
+        if dpad then eq(art(bar,i):GetEffectiveAlpha(),1,'navigation remains opaque') end
+    end
+    eq(buttons[5]:GetAlpha(),1,'leave the face buttons alone')
+    if mode then
+        local y=mode=='dpad' and 0 or .5
+        eq(found.uvTop,y,'correct badge tile');eq(found.uvBottom,y+.5,'one tile only')
+    end
 end
 local function icons(bar,focusKey,hasFocus)
     for i=1,4 do
@@ -405,6 +446,7 @@ reserved(lb,false);reserved(rb,true)
 eq(art(rb,1).icon.atlas,'gamepad-xbox1-dpadall-normal','native D-pad')
 eq(art(rb,3).icon.atlas,'gamepad-xbox1-stick-r-normal','native stick')
 eq(art(top,1).shown,false,'normal action visible when off')
+badge(top,nil)
 eq(art(rb,2),nil,'no RB up override');eq(art(rb,4),nil,'no RB down override')
 for i=1,3,2 do eq(art(rb,i).icon.points,nil,'shoulder art has no inset') end
 local function checkLB()
@@ -421,6 +463,8 @@ local function soloNative()
     rb:Show();eq(next(bindings),nil,'all inputs native in solo');rb:Hide()
     reserved(rb,false);picked(nil);native(top,4,91,nil);native(lt,1,91,nil)
     eq(pass:IsVisible(),false,'solo camera released');eq(cv.GamePadStickAxisButtons,'0','solo axis released')
+    eq(cursor:IsVisible(),false,'no idle arrow outside a group or preview')
+badge(top,nil)
 end
 checkLB();native(top,1,91,nil)
 combat=true
@@ -437,6 +481,7 @@ icons(top,1,false)
 eq(art(top,1).reticle.cover,art(top,1).icon,'full reticle without friendly focus')
 eq(art(rb,1).checked.shown,true,'active switch')
 eq(cursor.shown,false,'no orphan cursor')
+badge(top,'dpad')
 local function unitFrame()
     local frame=object(UIParent)
     frame.name=object(frame);frame.healthbar=object(frame);frame.manabar=object(frame);frame.portrait=object(frame)
@@ -493,6 +538,7 @@ local function solidOutline()
 end
 solidOutline()
 chord('PADDRIGHT');eq(cursor.prompt.atlas,art(rb,3).icon.atlas,'stick at same unit');checkHints()
+badge(top,'stick')
 chord('PADDLEFT');eq(cursor.prompt.atlas,art(rb,1).icon.atlas,'back to D-pad at same unit')
 top.actionButtons[4]:Click('LeftButton',true)
 eq(art(top,4).rim.atlas,'gamepad-actionbar-squareslot-border-pressed','pressed art')
@@ -545,8 +591,9 @@ flyoutPress();picked('party1');eq(nativeTarget,nil,'D-pad clears the hard friend
 native(lt,1,91,'party1');native(top,4);picked('party2');eq(cleared,1,'no empty target clear')
 nativeTarget='enemy';tick();picked('party2')
 units.party3=nil;native(top,4);picked('party4');units.party3='C'
-chord('PADDRIGHT');eq(BC.db.partyMode,'stick','exclusive switch');picked('party4')
+chord('PADDRIGHT');eq(header.attrs.mode,'stick','exclusive switch');picked('party4')
 eq(art(top,1).shown,false,'stick restores action bar')
+badge(top,'stick')
 eq(cv.GamePadStickAxisButtons,'1','enable axis');native(top,2,91,'party4')
 pass:fire('OnGamePadStick','Left',0,1,1);pass:fire('OnGamePadStick','Right',0,1,1)
 eq(stop.shown,false,'movement still passes');pass:fire('OnGamePadStick','Movement',0,1,1)
@@ -573,6 +620,7 @@ do
     pass:fire('OnGamePadStick','Right',0,-1,1);eq(stop:IsVisible(),true,'camera capture armed')
     header.attrs.stickElapsed=.04
     chord('PADDRIGHT');picked(nil)
+    badge(top,nil)
     eq(table.concat(axisWrites,',',before+1),'1,0','direct exit explicitly restores axis input')
     eq(header.attrs.stickElapsed,nil,'no partial repeat on next activation')
     eq(pass:IsVisible() or stop:IsVisible(),false,'release camera even during a push')
@@ -597,9 +645,11 @@ end
 combat=false
 stance:SetParent(page.TopCenteredAnchor);BC.ApplyParty();chord('CTRL-PADDLEFT')
 icons(stance,1,true)
+badge(stance,'dpad')
 eq(art(stance,4).icon.atlas,'gamepad-targeting-down','same form art')
 eq(art(stance,4).icon.points.TOPLEFT.x,3,'same inset on form replacement')
 native(stance,4);picked('party2');native(stance,5,91,'party2');chord('PADDLEFT')
+badge(stance,nil)
 stance:SetParent(UIParent);BC.ApplyParty()
 CompactPartyFrame=object(UIParent);CompactPartyFrame.memberUnitFrames={}
 for i,u in ipairs({'party4','player','party1','party3','party2'}) do
@@ -636,7 +686,16 @@ end
 BC.RefreshParty(true);picked('raid1');icons(top);native(top,2);picked('raid5');native(top,3);picked('raid8');native(top,3);picked('raid3')
 native(top,2);picked('raid2');native(top,4);picked('raid3');native(lt,1,91,'raid3')
 chord('PADDLEFT');picked(nil);combat=true;checkLB();native(lt,1,91,nil)
-eq(cursor.shown,false,'closing mode hides cursor');eq(header.attrs.cursor,'raid3','remember selected raid unit')
+local function idle(unit)
+    picked(nil);eq(header.attrs.choice,nil,'no mode chosen');eq(header.attrs.cursor,unit,'idle position')
+    badge(top,nil)
+    eq(header:RunAttribute('recipient'),nil,'no recipient for the idle arrow')
+    eq(cursor.tip:IsVisible(),true,'idle position visible');eq(cursor.prompt:IsVisible(),false,'no mode prompt')
+    for _,edge in ipairs(cursor.edges)do eq(edge:IsVisible(),false,'no idle selection outline') end
+    eq(art(top,4).shown,false,'plain D-pad is free');eq(bindings.PADRSTICKDOWN,nil,'stick is free')
+    native(top,4,91,nil);native(lt,1,91,nil)
+end
+idle('raid3');eq(cursor.anchor,raidFrames[3],'idle arrow remembers cell in same team')
 chord('CTRL-PADDLEFT');picked('raid3');eq(cursor.anchor,raidFrames[3],'resume at remembered cell')
 GroupTargeting.active=true;GroupTargeting.refresh();eq(cursor.shown,false,'yield to native LB highlight')
 nativeTarget='r6';GroupTargeting.active=false;GroupTargeting.refresh();picked('target');native(lt,1,91,'target')
@@ -646,20 +705,21 @@ units.raid3=nil;native(top,4);picked('raid4');units.raid3='r3';native(top,2);pic
 combat=false;BC.ApplyParty();picked('raid3')
 eq(legend:GetAlpha(),.75,'native raid prompt preserved');eq(blue:GetAlpha(),.9,'native highlight preserved')
 chord('PADDRIGHT');press('PADRSTICKRIGHT');picked('raid8');press('PADRSTICKRIGHT');picked('raid8')
-checkLB();eq(BC.db.partyMode,'stick','native LB leaves mode unchanged')
+checkLB();eq(header.attrs.mode,'stick','native LB leaves mode unchanged')
 BC.db.speed=2;BC.ApplyParty();tick();eq(SecureStateDriverManager.attrs.updatetime,.1,'fast')
 pad=false;BC.ApplyParty();BC.ApplyCasting();tick();picked(nil);eq(next(bindings),nil,'keyboard releases controls')
+badge(top,nil)
 eq(legend:GetAlpha(),.75,'restore native prompt');eq(blue:GetAlpha(),.9,'restore native highlight')
 reserved(lb,false);eq(cursor.shown,false,'keyboard hides cursor');eq(lb:GetScript('OnShow'),nativeShow,'keyboard returns native bar')
-eq(BC.db.partyMode,'stick','remember preference');eq(cv.GamePadStickAxisButtons,'0','keyboard returns camera')
+eq(header.attrs.choice,'stick','remember choice within group');eq(cv.GamePadStickAxisButtons,'0','keyboard returns camera')
 pad=true;BC.ApplyParty();tick();picked('raid8');BC.LeaveParty();eq(cv.GamePadStickAxisButtons,'0','logout returns camera')
 raid=false;count=0;units.focus=nil;CompactPartyFrame:Hide();BC.ApplyParty();soloNative()
-eq(BC.db.partyMode,'stick','solo keeps preference but not the bindings')
-cv.GamepadSwapTargetModifiers='1';count=2;BC.ApplyParty();reserved(lb,true);reserved(rb,false)
+eq(header.attrs.choice,nil,'leave forgets stick mode');eq(header.attrs.cursor,'player','leave forgets raid cursor')
+cv.GamepadSwapTargetModifiers='1';count=2;BC.ApplyParty();reserved(lb,true);reserved(rb,false);idle('player')
 rb:Show();eq(bindings.PADDLEFT,nil,'swapped physical LB untouched');rb:Hide()
-lb:Show();press('CTRL-PADDLEFT');lb:Hide();eq(BC.db.partyMode,'dpad','physical RB after swap')
+lb:Show();press('CTRL-PADDLEFT');lb:Hide();eq(header.attrs.mode,'dpad','physical RB after swap')
 count=0;cv.GamepadSwapTargetModifiers='0';BC.ApplyParty();soloNative()
-BC.db.partyMode='off';BC.db.speed=1;BC.ApplyParty();tick();soloNative()
+eq(header.attrs.choice,nil,'leave forgets D-pad mode');BC.db.speed=1;BC.ApplyParty();tick();soloNative()
 -- Solo grid: ten distinct navigation stops and highlights, one real recipient.
 assert(loadfile('tests/raidframes.lua'))(client,Frame,object)
 eq(BattleCatSoloRaid,nil,'test frame not created by default')
@@ -676,11 +736,12 @@ local function centered()
 end
 centered()
 eq(CompactRaidFrameContainer.shown,false,'do not force the live container')
-eq(cursor.shown,false,'no pick when off');native(top,1,91,nil)
+idle('player');native(top,1,91,nil)
 local function member(i)
     if demo.flowFrames[1].isFlowGroup then return demo.flowFrames[math.ceil(i/5)].memberUnitFrames[(i-1)%5+1] end
     return demo.flowFrames[i]
 end
+eq(cursor.anchor,member(1),'practice starts with just the arrow on the first cell')
 for i=1,10 do
     local f=member(i)
     eq(f.template,'CompactRaidGroupUnitFrameTemplate','native unit template')
@@ -699,12 +760,14 @@ local function slot(i)
 end
 combat=true;checkLB();reserved(rb,true);picked(nil)
 nativeTarget='A';chord('PADDLEFT');slot(1);icons(top)
+badge(top,'dpad');badge(stance,nil)
 checkHintLayer()
 solidOutline()
 eq(cursor.tip.relative,'LEFT','first column outside')
 eq(cursor.prompt.dx,-19,'prompt mirrored with tip')
 flyoutPress();slot(2);eq(nativeTarget,nil,'first Down clears a friendly lock');native(lt,1,91,'player')
 flyoutPress();slot(3);eq(nativeTarget,nil,'second Down without a lock')
+top.actionButtons[4].Arrow:Hide();top.actionButtons[4].Arrow:Show();badge(top,'dpad')
 nativeTarget='enemy';flyoutPress();slot(4);eq(nativeTarget,'enemy','Down preserves enemy lock')
 top.actionButtons[4].attrs['*action1']=99
 nativeTarget='B';flyoutPress(true);slot(5);eq(nativeTarget,nil,'single-spell flyout cannot cast on pick')
@@ -751,9 +814,14 @@ press('PADRSTICKUP');slot(9);eq(nativeTarget,nil,'practice stick clears a friend
 nativeTarget='enemy';press('PADRSTICKDOWN');slot(10);eq(nativeTarget,'enemy','practice stick preserves an enemy lock')
 nativeTarget='A'
 count=2;tick();BC.RefreshParty(true);eq(demo.shown,false,'native visibility driver hides protected frames in combat')
-picked('target');native(lt,1,91,'target')
-combat=false;BC.ApplyParty();nativeTarget='enemy';tick();press('PADRSTICKDOWN');picked('party1')
-count=0;BC.RefreshParty(true);slot(10);eq(demo.shown,true,'returns when solo')
+idle('player');eq(nativeTarget,'A','join does not replace a hard target');eq(cv.GamePadStickAxisButtons,'0','test stick released')
+combat=false;BC.ApplyParty();nativeTarget='enemy';tick();idle('player')
+chord('PADDRIGHT');press('PADRSTICKDOWN');picked('party1')
+count=0;BC.RefreshParty(true);picked(nil);eq(demo.shown,true,'returns when solo')
+eq(header.attrs.cursor,'player','forget live cursor on return to practice')
+idle('player');eq(BC.SoloSlot(header),1,'reset preview position');eq(cursor.anchor,member(1),'no old position after leave')
+chord('PADDRIGHT');slot(1);press('PADRSTICKRIGHT');for i=7,10 do press('PADRSTICKDOWN');slot(i) end
+badge(top,'stick')
 EditModeManagerFrame.editing=true;BC.RefreshParty(true);eq(demo.shown,false,'yield to native edit preview')
 eq(BattleCatRaidGroup1Member1.unit,nil,'release player while hidden')
 EditModeManagerFrame.editing=false;CompactRaidFrameContainer.flowOrientation='horizontal';BC.RefreshParty(true)
@@ -788,6 +856,7 @@ pad=false;BC.ApplyParty();eq(demo.shown,false,'no test grid in keyboard UI')
 pad=true;BC.ApplyParty();slot(10)
 combat=true;BC.db.solo=false;BC.ApplyParty();slot(10);eq(BC.PartyPending(),true,'setting waits for combat end')
 combat=false;BC.ApplyParty();eq(demo.shown,false,'option off');eq(BC.SoloSlot(header),nil,'real grid restored');soloNative()
+eq(header.attrs.choice,nil,'closing practice forgets mode');eq(header.attrs['solo-cursor'],1,'closing practice forgets cursor')
 -- A future client change must not leave the persisted toggle retrying at
 -- every login or prevent real group targeting and the RB gate from starting.
 local failure,notified
@@ -799,7 +868,7 @@ BC.db.solo=true;BC.ApplyParty();CompactUnitFrame_UpdateName=nameUpdater
 assert(failure and failure:find('preview failure'))
 eq(BC.db.solo,false,'preview fails closed');eq(notified,'solo','restore option')
 eq(demo.shown,false,'no partial raid preview');soloNative()
-count=2;BC.RefreshParty(true);press('PADRSTICKDOWN');picked('party1')
+count=2;BC.RefreshParty(true);idle('player');chord('PADDRIGHT');press('PADRSTICKDOWN');picked('party1')
 PartyFrame={MemberFrame1=object(UIParent)}
 local portrait=PartyFrame.MemberFrame1
 portrait.unit='party1';portrait.HealthBarContainer={HealthBar=object(portrait)}
@@ -815,15 +884,23 @@ native(lt,1,91,'target');press('PADRSTICKDOWN');picked('party2');eq(nativeTarget
 native(lt,1,91,'party2');press('PADRSTICKUP');picked('party1')
 eq(cursor.points.BOTTOM.anchor,portrait.ManaBar,'soft pick portrait')
 nativeTarget=units.party2;chord('PADDRIGHT');picked(nil);BC.RefreshParty(false)
-eq(cursor:IsVisible(),false,'no soft highlight when mode off');native(lt,1,91,nil);eq(nativeTarget,units.party2,'exit preserves original manual target')
+idle('party1');eq(nativeTarget,units.party2,'exit preserves original manual target')
 nativeTarget='enemy';chord('PADDRIGHT');picked('party1');native(lt,1,91,'party1')
 combat=true;rb:Show();assert(bindings.PADDLEFT);count=0;tick();BC.RefreshParty(true)
 eq(next(bindings),nil,'combat leave releases held RB and stick');rb:Hide();soloNative()
 combat=false;BC.ApplyParty();soloNative();combat=true;count=2;tick();BC.RefreshParty(true)
-reserved(rb,true);press('PADRSTICKDOWN');picked('party1');native(lt,1,91,'party1')
+reserved(rb,true);idle('player');chord('PADDRIGHT');press('PADRSTICKDOWN');picked('party1');native(lt,1,91,'party1')
 chord('PADDLEFT');native(top,4);picked('party2');eq(nativeTarget,'enemy','enemy stays locked')
 count=0;tick();BC.RefreshParty(true);soloNative()
-combat=false;BC.ApplyParty();count=2;BC.RefreshParty(true);chord('PADDLEFT');picked(nil)
+eq(header.attrs['fallback-row'],nil,'combat leave drops fallback position')
+count=2;tick();BC.RefreshParty(true);idle('player');chord('PADDLEFT');picked('player');native(top,4);picked('party1')
+combat=false;BC.ApplyParty();picked('party1');chord('PADDLEFT');idle('party1')
+-- Even with the mode already off, leaving can't carry the old pick into a new raid.
+count=0;BC.RefreshParty(true);soloNative()
+CompactRaidFrameContainer=raidFrames[1]:GetParent();raid=true;count=8;BC.RefreshParty(true)
+idle('raid1');eq(cursor.anchor,raidFrames[1],'entry points at self');eq(nativeTarget,'enemy','entry retains enemy')
+chord('PADDLEFT');picked('raid1');for _,edge in ipairs(cursor.edges)do eq(edge:IsVisible(),true,'explicit mode shows selection')end
+BC.ApplyParty(true);idle('raid1')
 eq(targets,0,'BattleCat never selects a hard target');assert(not CastSpell and not ControllerForever)
 function Frame:SetID(id)assert(not combat or depth>0);self.id=id end
 assert(loadfile('tests/double.lua'))(client,Frame,object,bar,device,BC,header,eq,tick,function(on)combat=on end)

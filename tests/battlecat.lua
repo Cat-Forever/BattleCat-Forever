@@ -112,7 +112,7 @@ fire('ADDON_LOADED','BattleCat')
 fire('PLAYER_LOGIN')
 check(ns.db.size==(TEST_SIZE==40 and 40 or 46) and ns.db.spin==false and ns.db.lock,'saved settings normalized')
 check(ns.db.harmful==false and not ns.CastingActive(),'casting defaults off')
-check(ns.db.speed==2 and ns.db.partyMode=='off','fast stick, no picker on first load')
+check(ns.db.speed==2 and ns.db.partyMode==nil,'fast stick, no picker on first load')
 check(ns.db.solo==false and ns.soloSizes[ns.db.soloPreset]==10,'solo raid test defaults off with 10 players')
 local cmd=assert(SlashCmdList.BATTLECAT)
 units.target,units.softenemy=A,B
@@ -308,7 +308,7 @@ cmd('reset');check(size.display==46 and offset.display==22 and speed.display==2 
     and not ns.CastingActive() and marker:IsVisible(),'reset synchronizes native rows, sample and casting')
 BattleCatSettings={speed=1,partyMode='stick'}
 ns=loadAddon();fire('ADDON_LOADED','BattleCat')
-check(ns.db.speed==2 and ns.db.partyMode=='stick','upgrade saved normal without changing mode')
+check(ns.db.speed==2 and ns.db.partyMode==nil,'upgrade speed but discard the old saved party mode')
 SlashCmdList.BATTLECAT('speed normal');SlashCmdList.BATTLECAT('solo 20')
 ns=loadAddon();fire('ADDON_LOADED','BattleCat')
 check(ns.db.speed==1,'normal chosen after upgrade survives reload')

@@ -4,7 +4,7 @@
 
 《魔兽世界：无限》的手柄选目标插件。**金色实心倒三角**标出锁定的敌人，**蓝色空心倒三角**标出候选敌人。用右摇杆或方向键选择友方时，**薄荷绿实线框和金色指针**标出治疗对象，不用放开敌人。
 
-**v1.3.8** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
+**v1.3.13** · 客户端 `1.60.1` / Interface `16001` · [安装与更新](#安装与更新) · [聊天命令](#聊天命令) · [English quick start](#english-quick-start)
 
 ![BattleCat 姓名板标记动效示意](Preview.gif)
 
@@ -37,7 +37,9 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 
 ## 友方软目标
 
-**仅限小队、团队或正在显示单人测试框体时**。按住 **RB** 再按左或右切换模式；再按相同组合键关闭。两种模式默认关闭，选择按账号保存。普通单人状态不覆盖 RB、方向键或右摇杆；重新入队时恢复上次模式。战斗中重载插件后，需要先脱战一次。
+**仅限小队、团队或正在显示单人测试框体时**。按住 **RB** 再按左或右切换模式；再按相同组合键关闭。普通单人状态不覆盖 RB、方向键或右摇杆。战斗中重载插件后，需要先脱战一次。
+
+入队时只显示指向自己的金色箭头，不选中队员、不改变锁定、不指定施法对象。手动开启模式后才显示绿色选中框，动作条十字键正上方同时显示旧铜镶边的暗铁标识：十字键代表方向键选人，**R** 代表治疗摇杆。队内关闭模式只保留位置提示；离队、结束单人测试或重载界面后清除模式和位置。单人测试与真实队伍之间不继承选择。
 
 | 组合键 | 功能 |
 | --- | --- |
@@ -45,7 +47,7 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 | RB + → | **治疗摇杆**：直接拨右摇杆选人。轻拨走一格，持续推动连续移动，到边缘停下，松手保留选择。左摇杆照常走路。使用祝福、光环等技能轮盘前，先关闭治疗摇杆或切换到方向键模式。 |
 | LB 及其方向键组合、RB + ↑ / ↓ | 暴雪原生操作。团队使用硬锁定还是悬停，取决于游戏的手柄团队选人设置。 |
 
-- **治疗优先级**：手动锁定的存活友方优先。用方向键或摇杆成功软选队员时，清除友方锁定，保留敌方锁定，治疗改为跟随游标。仅开关模式不会清除锁定。关闭后不再指定施法对象，保留游标位置供下次开启使用。方向键选人时，即使对应的原生格子绑定了祝福、光环等技能轮盘，方向键也只用于选人；关闭模式后该格恢复原生操作。
+- **治疗优先级**：手动锁定的存活友方优先。用方向键或摇杆成功软选队员时，清除友方锁定，保留敌方锁定，治疗改为跟随游标。仅开关模式不会清除锁定。关闭后不再指定施法对象，同队内再次开启时沿用之前的位置。方向键选人时，即使对应的原生格子绑定了祝福、光环等技能轮盘，方向键也只用于选人。选人期间隐藏这四格的原技能图标、数量和轮盘小三角，关闭或切换到治疗摇杆后恢复显示。
 - **小队 2+2**：竖排时 ↑ ↓ 循环、← 焦点、→ 自己；横排时 ← → 循环、↑ 焦点、↓ 自己。自己键和焦点键分别显示对应的方形头像；没有友方焦点时，焦点键显示准星。再按焦点可回到之前的队员。没有友方焦点时优先跳到坦克，其次为首位其他队员。多列团队中上下在列内移动、左右换列。以原生框体布局为准，无法读取位置时按队伍顺序或团队小组排列；战斗中的布局变动脱战后更新。
 - **选中提示与施法**：选中框和指针跟随当前治疗对象，团队和紧凑小队框住整个成员格，带头像的框体只框住名字、生命条和资源条，不含圆形头像。目标或焦点没有资源时仍框到原生信息栏底部。测试框体、选中框和游标使用 `MEDIUM` 层级，游标位于测试框体上方。金色导航箭头旁显示十字键或右摇杆图标，图标上下各有一个方向提示。使用原生团队导航时，插件暂时隐藏自己的选中框和指针。按下原生动作条上的直接治疗、增益、驱散或复活法术时才临时传入该单位。不会自动施法。明确的单位、自我或焦点施法键优先；不接管宏、物品或蓄力技能。纯敌对技能不使用友方选择，友方软选也不依赖「独立软目标」或敌对施法开关。
 - **右摇杆恢复**：治疗摇杆开启时独占右摇杆。若需启用摇杆方向按键，插件会保存 `GamePadStickAxisButtons` 的原值。退出时解除方向绑定和镜头拦截，写回原值并核对；若战斗中恢复失败，脱战后重试。原本已开启的设置不改动。
@@ -86,7 +88,7 @@ BattleCat 独立运行，不需要 Controller Forever、ChatCat 或其他插件�
 | `/bcat spin on` / `off` | 开关两枚箭头的动画。 |
 | `/bcat harmful on` / `off` | 开关敌对技能软目标施法。默认关闭。 |
 | `/bcat speed normal` / `fast` / `fastest` | 调整治疗摇杆连续移动速度，默认 `fast`。 |
-| `/bcat solo on` / `off` | 开关单人测试团队框体，保留上次人数，不会切换选人模式。 |
+| `/bcat solo on` / `off` | 开关单人测试团队框体，保留上次人数；结束测试时清除测试模式和游标位置。 |
 | `/bcat solo 5` / `10` / `20` / `40` | 设置测试人数并开启单人测试。 |
 | `/bcat size 46` | 锁定标记大小（16–64）；蓝色提示约为其 83%。 |
 | `/bcat offset 22` | 从血条顶边向上偏移（-12–80），可避开其他姓名板图标。 |
@@ -106,7 +108,7 @@ BattleCat is a standalone gamepad targeting addon for WoW: Forever. It marks you
 1. Exit the game and extract the [main branch ZIP](https://github.com/Cat-Forever/BattleCat-Forever/archive/refs/heads/main.zip). Copy only the inner `BattleCat` folder to `_forever_/Interface/AddOns/`.
 2. Enable BattleCat, the native gamepad interface and enemy nameplates. Under **Game Menu → Options → AddOns**, select **BattleCat** with the D-pad and press **A** to focus the right pane. Use A for toggles and left/right for sliders. `/bcat` opens the same page.
 3. **Harmful-only soft casting is off by default.** If enabled, pressing an eligible hostile spell on the native gamepad bars prioritizes a living hostile under the reticle, then the soft enemy, then normal targeting. It does not cast automatically, retry a failed cast, or change heals or macros. Use `/bcat status` to check the active settings. Combat-restricted changes take effect after combat.
-4. **Friendly soft targeting:** In a group or the solo raid test, RB + Left toggles Party D-Pad and RB + Right toggles Healing Stick. LB and RB + Up / Down remain native. A living friendly target takes priority until you make a new pick. A successful pick clears a friendly lock but preserves an enemy lock, including in the solo test. Turning the mode off stops spell routing and remembers your cursor position. Outside a group and the test, controls revert to normal. `/bcat speed normal|fast|fastest` adjusts stick repeat speed (default: Fast).
+4. **Friendly soft targeting:** In a group or the solo raid test, RB + Left toggles Party D-Pad and RB + Right toggles Healing Stick. LB and RB + Up / Down remain native. A living friendly target takes priority until you make a new pick. A successful pick clears a friendly lock but preserves an enemy lock, including in the solo test. Joining a group shows only an arrow at your own frame. The picker starts off. When active, a bronze-trimmed iron badge above the D-pad shows a directional pad or **R** for Healing Stick. Turning it off keeps the position but stops spell routing. Leaving the group, ending a solo test or reloading the UI resets both mode and position. Outside a group and the test, controls revert to normal. `/bcat speed normal|fast|fastest` adjusts stick repeat speed (default: Fast).
 
 5. Enable **Solo raid test** under the preview. On **Test raid size**, press left/right or A to select 5, 10, 20 or 40 native raid frames bound to `player` (default 10). They use your raid layout settings and hide in groups or Edit Mode.
 
@@ -115,6 +117,6 @@ BattleCat is a standalone gamepad targeting addon for WoW: Forever. It marks you
 ## 美术与开发
 
 - 运行插件无需 Python。仓库已包含完整贴图。银渐层抱剑图标由 [ChatCat](https://github.com/Cat-Forever/ChatCat-Forever) 系列图标改绘，两个三角标记及动画由几何公式生成，不包含 Controller Forever 的代码或素材。
-- 如需重新生成素材，请安装 Pillow、NumPy。`python tools/paint_icon.py <ChatCat.png路径>` 重绘图标；`python tools/markers.py` 生成两套 128 帧动画贴图；`python tools/preview.py` 生成示意图（需要 Windows 微软雅黑）。
-- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.3.8.zip`。打包只使用 Python 标准库。
+- 如需重新生成素材，请安装 Pillow、NumPy。`python tools/paint_icon.py <ChatCat.png路径>` 重绘图标；`python tools/markers.py` 生成两套 128 帧动画贴图；`python tools/party_mode.py` 生成选人标识（需要 Times New Roman 粗体）；`python tools/preview.py` 生成示意图（需要 Windows 微软雅黑）。
+- 在仓库根目录执行 `python tools/package.py`，生成可直接解压到 `AddOns` 的 `dist/BattleCat-1.3.13.zip`。打包只使用 Python 标准库。
 - 离线测试使用 Lua 5.1：`lua tests/battlecat.lua`、`lua tests/casting.lua` 和 `lua tests/friends.lua`。可选：将 `FOREVER_UI` 指向本地解出的客户端 UI 目录 `Interface/AddOns`，让施法和友方测试加载原生 `SecureTemplates.lua`，友方测试还会加载 `SecureHandlers.lua` 和 `SecureStateDriver.lua`。离线模拟不能替代游戏实测。

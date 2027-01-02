@@ -1,5 +1,5 @@
 local _, BC = ...
-local header, gate, watch, pending
+local header, gate, watch, pending, pendingReset
 local axis = "GamePadStickAxisButtons"
 local speeds = { .2, .1, 1/15 }
 
@@ -157,18 +157,38 @@ local toggle = [[
     local h = self:GetFrameRef("owner")
     if not PlayerInGroup() and not h:GetAttribute("solo") then return end
     h:CallMethod("ConsumeShoulder")
-    local want = button == "LeftButton" and "dpad" or "stick"
-    if h:GetAttribute("choice") == want then want = nil end
-    h:SetAttribute("choice", want)
-    h:RunAttribute("sync")
+    h:RunAttribute("sync", button == "LeftButton" and "dpad" or "stick")
 ]]
 
--- Keep the saved choice separate from the active mode. A combat leave
--- must release both RB and the stick before the next roster rebuild.
+-- Choice and cursor belong to one group or practice session, never to the
+-- account. Use the same boundary check for combat transitions, roster
+-- rebuilds and a button pressed before the membership driver catches up.
 local sync = [[
-    local enabled = self:GetAttribute("pad") and (PlayerInGroup() or self:GetAttribute("solo"))
+    local request = ...
+    local grouped = PlayerInGroup()
+    local session = grouped and "group" or self:GetAttribute("testing") and "test" or nil
+    if session ~= self:GetAttribute("session") then
+        self:SetAttribute("session", session)
+        self:SetAttribute("choice", nil)
+        self:SetAttribute("focus", nil)
+        self:SetAttribute("fallback-kind", nil)
+        self:SetAttribute("fallback-row", nil)
+        self:SetAttribute("solo-return", nil)
+        self:SetAttribute("solo-cursor", 1)
+        if not grouped then
+            -- In combat the old grid may outlive the team. Don't reuse it
+            -- if another team forms before the next out-of-combat rebuild.
+            self:SetAttribute("roster", nil)
+            self:SetAttribute("cursor", "player")
+        end
+    end
+    local enabled = self:GetAttribute("pad") and (grouped or self:GetAttribute("solo"))
     local g = self:GetFrameRef("gate")
     if enabled then g:Show() else g:Hide() end
+    if request and enabled then
+        if self:GetAttribute("choice") == request then request = nil end
+        self:SetAttribute("choice", request)
+    end
     local mode = enabled and self:GetAttribute("choice") or nil
     if mode == self:GetAttribute("mode") then return end
     self:ClearBindings()
@@ -373,7 +393,6 @@ local function build(h, rb)
     step:SetAttribute("unit", "none")
     SecureHandlerWrapScript(step, "OnClick", header, flick, [[ control:CallMethod("Paint") ]])
     header:HookScript("OnAttributeChanged", function(_, key, value)
-        if key == "choice" then BC.db.partyMode = value or "off"; return end
         if key ~= "mode" then return BC.PartyPress(key, value) end
         setStick(value == "stick")
         paint()
@@ -401,6 +420,17 @@ function BC.PartyStatus()
     return status .. "  /  " .. BC.L.speeds[BC.db.speed] .. (pending and " …" or "")
 end
 
+local function syncParty()
+    -- Edit mode, a device switch or a preview resize can temporarily hide
+    -- the test without ending it. Only its setting determines its lifetime.
+    header:SetAttribute("testing", BC.db.solo)
+    if pendingReset then
+        header:SetAttribute("choice", nil)
+        pendingReset = nil
+    end
+    header:Execute([[ self:RunAttribute("sync") ]])
+end
+
 function BC.RefreshParty(roster)
     if not header or not BC.Gamepad() then return end
     if roster then
@@ -409,7 +439,7 @@ function BC.RefreshParty(roster)
         else
             BC.SetupSolo(header)
             BC.SyncRoster(header)
-            header:Execute([[ self:RunAttribute("sync") ]])
+            syncParty()
         end
     end
     paint()
@@ -424,7 +454,8 @@ local function configureGate(g, bar)
     if g:GetAttribute("modifier") ~= modifier then g:Hide(); g:SetAttribute("modifier", modifier) end
 end
 
-function BC.ApplyParty()
+function BC.ApplyParty(reset)
+    if reset then pendingReset = true end
     local pad = BC.Gamepad()
     if InCombatLockdown() then
         pending = true
@@ -465,8 +496,7 @@ function BC.ApplyParty()
     if not header then return end
     if not pad then BC.HideSolo(header) end
     header:SetAttribute("pad", pad)
-    header:SetAttribute("choice", BC.db.partyMode ~= "off" and BC.db.partyMode or nil)
-    header:Execute([[ self:RunAttribute("sync") ]])
+    syncParty()
     if header:GetAttribute("mode") == "stick" then
         header:SetAttribute("retime", true)
         header:SetAttribute("state-pulse", 0)

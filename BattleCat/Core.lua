@@ -4,11 +4,10 @@ local match = "SoftTargetMatchLocked"
 local previous, pending, inWorld
 local speeds = {normal = 1, fast = 2, fastest = 3}
 local defaults = { free = true, preview = true, lock = true, spin = true, harmful = false, size = 46, offset = 22,
-    speed = speeds.fast, partyMode = "off", solo = false, soloPreset = 2, double = true }
+    speed = speeds.fast, solo = false, soloPreset = 2, double = true }
 local bounds = { size = {16, 64}, offset = {-12, 80}, speed = {1, 3}, soloPreset = {1, #BC.soloSizes} }
 
 local function normalize(key, value)
-    if key == "partyMode" then return (value == "stick" or value == "dpad") and value or "off" end
     local range = bounds[key]
     if range and tonumber(value) then
         return math.min(range[2], math.max(range[1], math.floor(tonumber(value) + .5)))
@@ -67,7 +66,7 @@ local function save(key, value, fromSettings)
     end
     if key == "free" or key == "reset" then applyFree(BC.db.free) end
     if key == "harmful" or key == "free" or key == "reset" then BC.ApplyCasting() end
-    if key == "speed" or key == "solo" or key == "soloPreset" or key == "reset" then BC.ApplyParty() end
+    if key == "speed" or key == "solo" or key == "soloPreset" or key == "reset" then BC.ApplyParty(key == "reset") end
     if key == "double" or key == "reset" then BC.ApplyDouble() end
     BC.RefreshMarkers(true)
     BC.RefreshPanel()
@@ -143,6 +142,7 @@ end
 
 local function init()
     local db = type(BattleCatSettings) == "table" and BattleCatSettings or {}
+    db.partyMode = nil -- Old versions saved an active picker across groups and characters.
     -- Upgrade the old default once, but preserve custom sizes and future 32s.
     if not db.largeMarkersV1 and db.size == 32 then db.size = defaults.size end
     db.largeMarkersV1 = true
