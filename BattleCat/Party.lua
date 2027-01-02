@@ -98,7 +98,11 @@ function BC.SyncRoster(h)
     local raid, list = IsInRaid(), {}
     local ok, found, isCompact = pcall(members, raid)
     frames, compact = ok and found or {}, isCompact
-    local old, player = guids[h:GetAttribute("cursor")], readable(UnitGUID("player"))
+    local cursor = h:GetAttribute("cursor")
+    local old, player = guids[cursor], readable(UnitGUID("player"))
+    local kind = raid and "raid" or IsInGroup() and "party" or nil
+    if kind and h:GetAttribute("fallback-kind") == kind then old = readable(UnitGUID(cursor)) end
+    h:SetAttribute("fallback-kind", nil)
     local keep, tank, other, me
     guids = {}
     for i = raid and 1 or 0, (raid and GetNumGroupMembers() or GetNumSubgroupMembers()) do
@@ -119,7 +123,7 @@ function BC.SyncRoster(h)
     if #list == 0 then list[1] = {unit="player", id=0} end
     local grid, across = columns(list, raid)
     writeGrid(h, "", grid)
-    h:SetAttribute("roster", raid and "raid" or IsInGroup() and "party" or nil)
+    h:SetAttribute("roster", kind)
     h:SetAttribute("across", across)
     h:SetAttribute("fallback", tank or other)
     h:SetAttribute("me", me)
@@ -304,7 +308,7 @@ function BC.SetupSolo(h)
         BC.HideSolo(h)
         return
     end
-    -- A client template change must not prevent the actual roster, LB gate
+    -- A client template change must not prevent the actual roster, RB gate
     -- or action bar from initializing, including after a reload with solo on.
     local ok = xpcall(function() layoutSolo(h, container, container:GetGroupMode() == "discrete") end, geterrorhandler())
     if not ok then
@@ -321,7 +325,7 @@ function BC.SoloSlot(h)
 end
 
 -- Match the left quad of GamepadActionBarButtonTemplate. The art is a
--- sibling of the button so a disabled LB shortcut can still show a mode.
+-- sibling of the button so a disabled RB shortcut can still show a mode.
 local directions = {"left", "up", "right", "down"}
 local border = "gamepad-actionbar-squareslot-border-"
 local function overlay(bar, i, role)
@@ -401,17 +405,10 @@ function BC.PartyPress(key, down)
     if rim then rim:SetAtlas(border .. (down and "pressed" or "normal")) end
 end
 
--- Keep the real empty SlotArt. Only suppress the shortcut/portrait regions
--- that the two native shoulder bars repaint on top of it.
-local function shoulder(bar, left)
-    local group = {up=overlay(bar, 2, "quick"), muted={}}
-    if left then
-        group.left = overlay(bar, 1, "switch")
-        group.right = overlay(bar, 3, "switch")
-    else
-        group.up.icon:SetAtlas("gamepad-targeting-down")
-    end
-    for i = 2, left and 4 or 2, 2 do
+-- Only cover left/right on physical RB. The vertical pair stays native.
+local function shoulder(bar)
+    local group = {muted={}, left=overlay(bar, 1, "switch"), right=overlay(bar, 3, "switch")}
+    for i = 1, 3, 2 do
         local button = bar.actionButtons[i]
         for _, key in ipairs({"SpecialActionIcon", "IconOverlay"}) do
             local texture = button[key]
@@ -421,14 +418,11 @@ local function shoulder(bar, left)
     return group
 end
 
-local function showShoulder(group, show, grouped)
-    group.up:SetShown(show and grouped or false)
+local function showShoulder(group, show)
     if group.shown == show then return end
     group.shown = show
-    if group.left then
-        group.left:SetShown(show)
-        group.right:SetShown(show)
-    end
+    group.left:SetShown(show)
+    group.right:SetShown(show)
     for texture, alpha in pairs(group.muted) do
         if show then
             group.muted[texture] = texture:GetAlpha()
@@ -439,7 +433,7 @@ local function showShoulder(group, show, grouped)
     end
 end
 
-local cursor, keys, formKeys, switches, nextKey
+local cursor, keys, formKeys, switches
 local clusters = {}
 
 local function directionHint(f, up)
@@ -531,17 +525,15 @@ local function pointCursor(frame, mode, col, cols, across, portraitRight)
     cursor.last, cursor.x, cursor.y = frame, ok and x, y
 end
 
-function BC.CreatePartyView(top, lb, rb, form, plain)
+function BC.CreatePartyView(top, rb, form, plain)
     if not keys then
         keys = cluster(top, "nav-")
         cursor = makeCursor()
     end
-    if not clusters[lb] then
-        clusters[lb] = {shoulder(lb, true), shoulder(rb, false)}
-    end
-    if switches ~= clusters[lb][1] then
-        if switches then showShoulder(switches, false); showShoulder(nextKey, false) end
-        switches, nextKey = clusters[lb][1], clusters[lb][2]
+    if not clusters[rb] then clusters[rb] = shoulder(rb) end
+    if switches ~= clusters[rb] then
+        if switches then showShoulder(switches, false) end
+        switches = clusters[rb]
     end
     if plain and not formKeys then formKeys = cluster(form, "form-nav-") end
     local icons = InputIconTextureSetUtility.GetNormalActiveInputIconButtonTexture
@@ -602,24 +594,15 @@ local function outline(frame, whole, portraitRight)
     return true
 end
 
-function BC.GroupTarget(h)
-    if not IsInGroup() or not SecureCmdOptionParse("[@target,help] yes") then return end
-    local quick = h:GetAttribute("quick")
-    if quick and readable(UnitIsUnit(quick, "target")) then return quick end
-    for token in pairs(guids) do
-        if readable(UnitIsUnit(token, "target")) then return token end
-    end
-end
-
 function BC.DrawParty(h, unit)
     if not keys then return end
-    local mode = h and h:GetAttribute("mode")
-    local dpad, grouped = mode == "dpad", IsInGroup()
-    showShoulder(switches, h ~= nil, grouped)
-    showShoulder(nextKey, h ~= nil, grouped)
+    local slot = BC.SoloSlot(h)
+    local active = h ~= nil and (IsInGroup() or slot ~= nil)
+    local mode = active and h:GetAttribute("mode") or nil
+    local dpad = mode == "dpad"
+    showShoulder(switches, active)
     switches.left.checked:SetShown(dpad)
     switches.right.checked:SetShown(mode == "stick")
-    local slot = BC.SoloSlot(h)
     local prefix = slot and "solo-" or ""
     local across = h and h:GetAttribute(prefix .. "across")
     local focusKey, selfKey, hasFocus
@@ -631,8 +614,8 @@ function BC.DrawParty(h, unit)
     drawKeys(keys, dpad, focusKey, selfKey, hasFocus)
     if formKeys then drawKeys(formKeys, dpad and h:GetAttribute("plainForm"), focusKey, selfKey, hasFocus) end
     cursor:ClearAllPoints()
-    if h and not mode and BC.GroupTarget(h) then unit = "target" end
-    if not h or not unit then cursor:Hide(); return end
+    -- Yield the highlight to the native LB raid navigator, not vice versa.
+    if not mode or not unit or (GroupTargeting and GroupTargeting:IsActive()) then cursor:Hide(); return end
     local f, token
     if slot then f, token = soloFrames[slot], slot else f, token = findFrame(unit) end
     local whole = slot or (token and compact)

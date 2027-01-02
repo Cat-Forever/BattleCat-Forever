@@ -50,7 +50,7 @@ function Frame:GetFont()return 'default',12 end
 for _,k in ipairs({'UnregisterEvent','SetFormattedText','RegisterUnitEvent','SetClampedToScreen','SetDrawLayer',
     'SetShouldAdjustHealthBarAnchor','InitializeMaxHealthLossBar','SetBlendMode','SetJustifyH','SetFontHeight',
     'UpdatePrivateAuras','SetDebuffBorderScale','SetBuffBorderScale','SetDebuffAuraSize','SetBuffAuraSize',
-    'SetBigDefensiveAuraSize','SetAuraOrganizationType','SetPowerBarUsedHeight','SetGUIDMatch','SetAlpha','Disable'}) do Frame[k]=noop end
+    'SetBigDefensiveAuraSize','SetAuraOrganizationType','SetPowerBarUsedHeight','SetGUIDMatch','Disable'}) do Frame[k]=noop end
 local create=CreateFrame
 function CreateFrame(kind,name,parent,template)
     local f=create(kind,name,parent,template)

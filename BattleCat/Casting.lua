@@ -38,7 +38,16 @@ local before = ([=[
 -- Wrapped_Click only invokes this when 'before' returned a message. Do not
 -- remove another addon's unit if it changed while the original click ran.
 local after = [[
-    if self:GetAttribute("*unit1") == message then self:SetAttribute("*unit1", nil) end
+    if button == "BattleCatClear" then
+        if message ~= 0 then
+            self:SetID(message)
+            self:SetAttribute("*action1", self:GetAttribute("bcSavedAction"))
+            self:SetAttribute("bcSavedAction", nil)
+        end
+        self:SetAttribute("*type-BattleCatClear", nil)
+        self:SetAttribute("*unit-BattleCatClear", nil)
+        control:CallMethod("Paint")
+    elseif self:GetAttribute("*unit1") == message then self:SetAttribute("*unit1", nil) end
 ]]
 
 local header, wrapped = nil, {}
